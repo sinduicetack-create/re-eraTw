@@ -1,0 +1,25 @@
+{
+  "frameSize": 48,
+  "anchor": [
+    24,
+    35
+  ],
+  "rows": [
+    "E",
+    "SE",
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N",
+    "NE",
+    "AUTO"
+  ],
+  "frameDurationsMs": [
+    75,
+    65,
+    55,
+    95
+  ],
+  "autoAim": "At runtime select nearest facing row; AUTO is the idle-target fallback."
+}

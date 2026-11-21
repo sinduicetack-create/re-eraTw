@@ -1,17 +1,21 @@
 <!doctype html>
 <html lang="zh-Hant">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>霧夜守線</title>
 <link rel="stylesheet" href="style.css">
 <main>
   <header><div><span class="brand">FOGLINE SURVIVOR</span><h1>霧夜守線</h1></div><button id="pause" disabled>暫停</button></header>
   <section id="field" aria-label="遊戲場地">
     <canvas id="game" width="480" height="270" aria-label="像素倖存者戰場"></canvas>
-    <div id="hud" hidden><div><span>體力</span><div id="hearts"></div></div><div><span>存活時間</span><strong id="timer">00:00</strong></div><div><span>擊倒</span><strong id="score">00</strong></div></div>
-    <div id="overlay"><div class="card"><span class="brand">單機像素倖存者</span><h2 id="headline">守住這一夜</h2><p id="description">在霧中穿越街區，用飛刀打倒靠近的殭屍。</p><button id="action">開始遊戲</button></div></div>
+    <div id="hud" hidden><div><span>體力</span><div id="hearts"></div></div><div><span>存活時間</span><strong id="timer">00:00</strong></div><div><span>擊倒</span><strong id="score">00</strong></div><div><span id="level">Lv.1</span><progress id="xp" value="0" max="1" aria-label="經驗值"></progress></div></div>
+    <div id="joystick" aria-hidden="true" hidden><div></div></div>
+    <div id="overlay"><div class="card"><h2 id="headline">選擇角色</h2><p id="description">移動躲避殭屍，角色會自動攻擊最近的敵人。</p><div id="select">
+      <button data-character="sakuya"><span class="portrait blink sakuya"></span><strong>咲夜</strong><small>長距離飛刀</small></button>
+      <button data-character="tenshi"><span class="portrait blink tenshi"></span><strong>天子</strong><small>近距離緋想劍</small></button>
+    </div><div id="upgrades" hidden></div><button id="action" hidden>繼續遊戲</button></div></div>
   </section>
-  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 移動</span><span><kbd>滑鼠</kbd> 瞄準／按住投擲</span><span><kbd>空白</kbd> 朝面向投擲</span><span><kbd>數字鍵盤</kbd> 八方瞄準／5 自動鎖敵</span><span><kbd>Esc</kbd> 暫停</span></footer>
+  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 或觸控拖曳移動</span><span>自動攻擊最近的敵人</span><span><kbd>Esc</kbd> 暫停</span></footer>
 </main>
 <script src="game.js" defer></script>
 </html>

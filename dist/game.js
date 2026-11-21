@@ -2,26 +2,49 @@
 
 const canvas = document.querySelector("#game");
 const ctx = canvas.getContext("2d");
-const { width, height } = canvas;
-const chunkSize = 192;
+let { width, height } = canvas;
+const chunkSize = 256;
 const tileSize = 16;
 const keys = new Set();
-const pointer = { x: 0, y: 0, down: false };
-const aimKeys = ["Numpad6", "Numpad3", "Numpad2", "Numpad1", "Numpad4", "Numpad7", "Numpad8", "Numpad9"];
+const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
 const chunks = new Map();
-const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "action"].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "action", "level", "xp", "select", "upgrades", "joystick"].map(id => [id, document.getElementById(id)]));
+const fighters = {
+  sakuya: { name: "咲夜", weapon: "飛刀", damage: 1, cooldown: 0.42 },
+  tenshi: { name: "天子", weapon: "緋想劍", damage: 2, cooldown: 0.68 }
+};
+const secondaryWeapons = [
+  { name: "護身浮石", kind: "pulse", damage: 1, cooldown: 3.4 },
+  { name: "追風刃", kind: "bolt", damage: 1, cooldown: 2.5 }
+];
+for (const [id, fighter] of Object.entries(fighters)) {
+  fighter.atlas = new Image();
+  fighter.atlas.src = `assets/${id}-attack.png`;
+}
 let mode = "ready";
-let seed, hero, enemies, knives, sparks, elapsed, defeats, spawnIn;
+let seed, hero, enemies, knives, sparks, drops, elapsed, defeats, spawnIn;
 
-function reset() {
+function reset(character = "sakuya") {
   seed = Math.floor(Math.random() * 2147483647);
   chunks.clear();
-  hero = { x: 0, y: 0, hp: 5, angle: Math.PI / 2, cooldown: 0, attack: 0, invulnerable: 0, walking: false };
+  hero = { x: 0, y: 0, hp: 5, angle: Math.PI / 2, attackAngle: Math.PI / 2,
+    cooldown: 0, attack: 0, pending: false, invulnerable: 0, walking: false,
+    character, xp: 0, level: 1, weaponLevel: 1, secondary: [] };
   enemies = [];
   knives = [];
   sparks = [];
+  drops = [];
   elapsed = defeats = 0;
   spawnIn = 0.8;
+}
+
+function resize() {
+  const box = canvas.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const scale = Math.max(1, Math.round(Math.min(box.width, box.height) / 310));
+  width = canvas.width = Math.max(1, Math.round(box.width / scale));
+  height = canvas.height = Math.max(1, Math.round(box.height / scale));
+  ctx.imageSmoothingEnabled = false;
 }
 
 function hash(x, y, salt = 0) {
@@ -75,31 +98,14 @@ function scenery(prop, x, y) {
 
 function runner(x, y) {
   if (hero.invulnerable > 0 && Math.floor(hero.invulnerable * 22) % 2 === 0) return;
-  const cycle = hero.walking ? Math.floor(elapsed * 13) % 2 : 0;
-  const face = Math.cos(hero.angle) < -0.2 ? -1 : 1;
-  const back = Math.sin(hero.angle) < -0.55;
-  rect(x - 8, y - 2, 16, 5, "#141420");
-  rect(x - 6, y - 12, 12, 9, "#221931");
-  rect(x - 5, y - 13, 10, 8, "#a13e66");
-  rect(x - 3, y - 12, 6, 7, "#efadb2");
-  rect(x - 5, y - 5, 4, 4 + cycle, "#473243");
-  rect(x + 2, y - 5, 4, 5 - cycle, "#473243");
-  rect(x - 7, y - 23, 14, 12, "#201a29");
-  rect(x - 6, y - 22, 12, 11, "#c57252");
-  rect(x - 5, y - 23, 10, 4, "#f0ae70");
-  if (!back) {
-    rect(x - 4, y - 18, 9, 6, "#f9c59f");
-    rect(x + face * 2, y - 16, 2, 2, "#412e43");
-  }
-  rect(x - 7, y - 20, 14, 2, "#f6c376");
-  rect(x - 5, y - 25, 4, 4, "#a13e66");
-  if (hero.attack > 0) {
-    const reach = hero.attack > 0.095 ? 7 : 11;
-    const ax = Math.cos(hero.angle);
-    const ay = Math.sin(hero.angle);
-    rect(x + ax * reach - 2, y - 10 + ay * reach - 2, 5, 5, "#ffcb9e");
-    rect(x + ax * (reach + 5) - 1, y - 10 + ay * (reach + 5), 3, 2, "#f7edf9");
-  }
+  const atlas = fighters[hero.character].atlas;
+  if (!atlas.complete || !atlas.naturalWidth) return;
+  const angle = hero.attack > 0 ? hero.attackAngle : hero.angle;
+  const row = (Math.round(angle / (Math.PI / 4)) + 8) % 8;
+  const time = 0.29 - hero.attack;
+  const column = hero.attack <= 0 || time < 0.075 ? 0 : time < 0.14 ? 1 : time < 0.195 ? 2 : 3;
+  const bob = hero.walking && hero.attack <= 0 ? Math.floor(elapsed * 13) % 2 : 0;
+  ctx.drawImage(atlas, column * 48, row * 48, 48, 48, Math.round(x) - 24, Math.round(y) - 35 - bob, 48, 48);
 }
 
 function zombie(e, x, y) {
@@ -142,12 +148,110 @@ function render() {
   draws.push({ y: hero.y, draw: () => runner(hero.x - left, hero.y - top) });
   draws.sort((a, b) => a.y - b.y);
   for (const item of draws) item.draw();
+  for (const drop of drops) {
+    const x = drop.x - left;
+    const y = drop.y - top + Math.round(Math.sin(elapsed * 6 + drop.x) * 2);
+    if (drop.heart) {
+      rect(x - 3, y - 3, 3, 3, "#ff5c77");
+      rect(x + 1, y - 3, 3, 3, "#ff5c77");
+      rect(x - 2, y, 5, 2, "#ff8191");
+      rect(x - 1, y + 2, 3, 1, "#ff8191");
+    } else {
+      rect(x - 2, y - 2, 5, 5, "#91436f");
+      rect(x - 1, y - 1, 3, 3, "#ff9fd7");
+      rect(x, y - 1, 1, 1, "#fff0fd");
+    }
+  }
   for (const k of knives) {
     const x = Math.round(k.x - left);
     const y = Math.round(k.y - top - 10);
     for (let i = 0; i < 9; i++) rect(x - k.dx * i, y - k.dy * i, 2, 2, i < 5 ? "#fff0dc" : "#a986b8");
   }
   for (const s of sparks) rect(s.x - left, s.y - top - 8, 2, 2, s.color);
+}
+
+function nearestEnemy() {
+  let target = null;
+  let distance = Infinity;
+  for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue;
+    const gap = Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
+    if (gap < distance) {
+      target = enemy;
+      distance = gap;
+    }
+  }
+  return { target, distance };
+}
+
+function hitEnemy(enemy, damage) {
+  if (enemy.hp <= 0) return;
+  enemy.hp -= damage;
+  burst(enemy.x, enemy.y, "#f6bc9f");
+  if (enemy.hp > 0) return;
+  defeats++;
+  drops.push({ x: enemy.x, y: enemy.y, heart: false });
+  if (Math.random() < 0.08) drops.push({ x: enemy.x + 7, y: enemy.y, heart: true });
+}
+
+function projectile(angle, distance, damage) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  knives.push({ x: hero.x, y: hero.y, dx, dy, life: distance / 330, damage });
+}
+
+function strike(slashRange, knifeRange) {
+  const { character, weaponLevel, attackAngle } = hero;
+  const damage = fighters[character].damage + (weaponLevel - 1);
+  if (character === "sakuya") {
+    projectile(attackAngle, knifeRange, damage);
+    return;
+  }
+  for (const enemy of enemies) {
+    const x = enemy.x - hero.x;
+    const y = enemy.y - hero.y;
+    const gap = Math.hypot(x, y);
+    const relative = Math.atan2(y, x) - attackAngle;
+    if (gap <= slashRange && (gap < 9 || Math.cos(relative) >= Math.cos(Math.PI / 3))) hitEnemy(enemy, damage);
+  }
+}
+
+function xpNeeded() {
+  return 4 + (hero.level - 1) * 3;
+}
+
+function showUpgrade() {
+  const threshold = xpNeeded();
+  if (hero.xp < threshold) return;
+  hero.xp -= threshold;
+  hero.level++;
+  const available = secondaryWeapons.filter(weapon => !hero.secondary.some(item => item.kind === weapon.kind));
+  ui.upgrades.replaceChildren();
+  const addChoice = (name, caption, apply) => {
+    const button = document.createElement("button");
+    const detail = document.createElement("small");
+    button.type = "button";
+    button.textContent = name;
+    detail.textContent = caption;
+    button.append(detail);
+    button.addEventListener("click", () => {
+      apply();
+      setMode("play");
+      showUpgrade();
+    }, { once: true });
+    ui.upgrades.append(button);
+  };
+  addChoice("強化現有武器", `${fighters[hero.character].weapon} 傷害 +1`, () => hero.weaponLevel++);
+  if (available.length) {
+    addChoice("取得隨機武器", "隨機取得一把尚未持有的次武裝", () => {
+      hero.secondary.push({ ...available[Math.floor(Math.random() * available.length)], timer: 0 });
+    });
+  } else {
+    addChoice("強化次武裝", "隨機提升一把次武裝的傷害", () => {
+      hero.secondary[Math.floor(Math.random() * hero.secondary.length)].damage++;
+    });
+  }
+  setMode("upgrade");
 }
 
 function burst(x, y, color) {
@@ -167,31 +271,48 @@ function spawn() {
 
 function update(dt) {
   elapsed += dt;
-  const dx = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
-  const dy = Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
+  const keyX = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
+  const keyY = Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
+  const dx = stick.id === null ? keyX : stick.dx;
+  const dy = stick.id === null ? keyY : stick.dy;
   const speed = Math.hypot(dx, dy);
-  hero.walking = speed > 0;
-  if (speed) {
-    hero.x += dx / speed * 91 * dt;
-    hero.y += dy / speed * 91 * dt;
+  hero.walking = speed > 0.08;
+  if (hero.walking) {
+    hero.x += dx / Math.max(1, speed) * 91 * dt;
+    hero.y += dy / Math.max(1, speed) * 91 * dt;
     hero.angle = Math.atan2(dy, dx);
   }
   hero.cooldown -= dt;
   hero.attack = Math.max(0, hero.attack - dt);
   hero.invulnerable = Math.max(0, hero.invulnerable - dt);
-  const aimed = aimKeys.findIndex(code => keys.has(code));
-  const locked = keys.has("Numpad5");
-  if (aimed >= 0) hero.angle = aimed * Math.PI / 4;
-  else if (locked && enemies.length) {
-    const target = enemies.reduce((closest, enemy) => Math.hypot(enemy.x - hero.x, enemy.y - hero.y) < Math.hypot(closest.x - hero.x, closest.y - hero.y) ? enemy : closest);
-    hero.angle = Math.atan2(target.y - hero.y, target.x - hero.x);
-  } else if (pointer.down) hero.angle = Math.atan2(pointer.y - (height / 2 - 10), pointer.x - width / 2);
-  if ((pointer.down || keys.has("Space") || aimed >= 0 || locked) && hero.cooldown <= 0) {
-    const vx = Math.cos(hero.angle);
-    const vy = Math.sin(hero.angle);
-    knives.push({ x: hero.x + vx * 9, y: hero.y + vy * 9, dx: vx, dy: vy, life: 0.85 });
-    hero.cooldown = 0.24;
-    hero.attack = 0.16;
+  const knifeRange = Math.max(width, height) * 1.5;
+  const slashRange = 54;
+  const { target, distance } = nearestEnemy();
+  if (hero.pending && hero.attack <= 0.15) {
+    strike(slashRange, knifeRange);
+    hero.pending = false;
+  }
+  const fighter = fighters[hero.character];
+  if (target && hero.cooldown <= 0 && distance <= (hero.character === "sakuya" ? knifeRange : slashRange)) {
+    hero.attackAngle = Math.atan2(target.y - hero.y, target.x - hero.x);
+    hero.angle = hero.attackAngle;
+    hero.cooldown = fighter.cooldown;
+    hero.attack = 0.29;
+    hero.pending = true;
+  }
+  for (const weapon of hero.secondary) {
+    weapon.timer -= dt;
+    if (weapon.timer > 0 || !target) continue;
+    if (weapon.kind === "pulse" && distance <= 65) {
+      for (const enemy of enemies) {
+        if (Math.hypot(enemy.x - hero.x, enemy.y - hero.y) <= 65) hitEnemy(enemy, weapon.damage);
+      }
+      burst(hero.x, hero.y, "#ffcf91");
+      weapon.timer = weapon.cooldown;
+    } else if (weapon.kind === "bolt" && distance <= 185) {
+      projectile(Math.atan2(target.y - hero.y, target.x - hero.x), 185, weapon.damage);
+      weapon.timer = weapon.cooldown;
+    }
   }
   spawnIn -= dt;
   if (spawnIn <= 0) {
@@ -199,19 +320,17 @@ function update(dt) {
     spawnIn = Math.max(0.36, 1.45 - elapsed / 100);
   }
   for (const k of knives) {
-    k.x += k.dx * 255 * dt;
-    k.y += k.dy * 255 * dt;
+    k.x += k.dx * 330 * dt;
+    k.y += k.dy * 330 * dt;
     k.life -= dt;
     const hit = enemies.find(e => e.hp > 0 && Math.hypot(e.x - k.x, e.y - k.y) < 9);
     if (hit) {
-      hit.hp--;
+      hitEnemy(hit, k.damage);
       k.life = 0;
-      burst(k.x, k.y, "#f6bc9f");
-      if (!hit.hp) defeats++;
     }
   }
   knives = knives.filter(k => k.life > 0);
-  enemies = enemies.filter(e => e.hp > 0 && Math.hypot(e.x - hero.x, e.y - hero.y) < 540);
+  enemies = enemies.filter(e => e.hp > 0 && Math.hypot(e.x - hero.x, e.y - hero.y) < Math.max(width, height) * 1.8);
   for (const e of enemies) {
     const x = hero.x - e.x;
     const y = hero.y - e.y;
@@ -247,6 +366,29 @@ function update(dt) {
     s.life -= dt;
   }
   sparks = sparks.filter(s => s.life > 0);
+  if (mode === "play") {
+    drops = drops.filter(drop => {
+      const dx = hero.x - drop.x;
+      const dy = hero.y - drop.y;
+      const gap = Math.hypot(dx, dy);
+      if (gap > 800) return false;
+      if (drop.heart && hero.hp === 5) return true;
+      if (gap <= 10) {
+        if (drop.heart) hero.hp++;
+        else hero.xp++;
+        return false;
+      }
+      if (gap < 32) {
+        drop.x += dx / gap * 140 * dt;
+        drop.y += dy / gap * 140 * dt;
+      }
+      return true;
+    });
+    showUpgrade();
+  }
+  ui.level.textContent = "Lv." + hero.level;
+  ui.xp.max = xpNeeded();
+  ui.xp.value = hero.xp;
   ui.hearts.textContent = "♥".repeat(hero.hp) + "♡".repeat(5 - hero.hp);
   ui.timer.textContent = Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (Math.floor(elapsed) % 60).toString().padStart(2, "0");
   ui.score.textContent = defeats.toString().padStart(2, "0");
@@ -256,16 +398,27 @@ function setMode(next) {
   mode = next;
   ui.overlay.hidden = next === "play";
   ui.hud.hidden = next === "ready";
-  ui.pause.disabled = next === "ready" || next === "over";
+  ui.pause.disabled = next !== "play" && next !== "paused";
+  ui.select.hidden = next !== "ready";
+  ui.upgrades.hidden = next !== "upgrade";
+  ui.action.hidden = next !== "paused" && next !== "over";
   ui.pause.textContent = next === "paused" ? "繼續" : "暫停";
   if (next !== "play") {
     keys.clear();
-    pointer.down = false;
+    releaseStick();
   }
   if (next === "paused") {
     ui.headline.textContent = "遊戲暫停";
     ui.description.textContent = "準備好就回到街區。";
     ui.action.textContent = "繼續遊戲";
+  }
+  if (next === "ready") {
+    ui.headline.textContent = "選擇角色";
+    ui.description.textContent = "移動躲避殭屍，角色會自動攻擊最近的敵人。";
+  }
+  if (next === "upgrade") {
+    ui.headline.textContent = "春度提升";
+    ui.description.textContent = "選擇這一級的武裝。";
   }
   if (next === "over") {
     ui.headline.textContent = "守線失守";
@@ -275,15 +428,21 @@ function setMode(next) {
 }
 
 ui.action.addEventListener("click", () => {
-  if (mode !== "paused") reset();
-  setMode("play");
+  setMode(mode === "paused" ? "play" : "ready");
   ui.action.blur();
+});
+ui.select.addEventListener("click", event => {
+  const choice = event.target.closest("[data-character]");
+  if (!choice || mode !== "ready") return;
+  reset(choice.dataset.character);
+  setMode("play");
+  choice.blur();
 });
 function togglePause() {
   if (mode === "play" || mode === "paused") setMode(mode === "play" ? "paused" : "play");
 }
 ui.pause.addEventListener("click", togglePause);
-const inputKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Numpad5", ...aimKeys]);
+const inputKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 window.addEventListener("keydown", event => {
   if (event.code === "Escape" && !event.repeat) togglePause();
   if (mode !== "play" || !inputKeys.has(event.code)) return;
@@ -292,21 +451,45 @@ window.addEventListener("keydown", event => {
 });
 window.addEventListener("keyup", event => keys.delete(event.code));
 window.addEventListener("blur", () => { if (mode === "play") setMode("paused"); });
-function movePointer(event) {
-  const box = canvas.getBoundingClientRect();
-  pointer.x = (event.clientX - box.left) / box.width * width;
-  pointer.y = (event.clientY - box.top) / box.height * height;
+function releaseStick() {
+  stick.id = null;
+  stick.dx = stick.dy = 0;
+  ui.joystick.hidden = true;
 }
-canvas.addEventListener("pointermove", movePointer);
 canvas.addEventListener("pointerdown", event => {
-  if (event.button !== 0 || mode !== "play") return;
-  movePointer(event);
-  pointer.down = true;
+  if (mode !== "play" || stick.id !== null || event.pointerType === "mouse") return;
+  if (event.cancelable) event.preventDefault();
+  const box = canvas.getBoundingClientRect();
+  stick.id = event.pointerId;
+  stick.x = event.clientX;
+  stick.y = event.clientY;
+  ui.joystick.style.left = `${stick.x - box.left}px`;
+  ui.joystick.style.top = `${stick.y - box.top}px`;
+  ui.joystick.firstElementChild.style.transform = "";
+  ui.joystick.hidden = false;
   canvas.setPointerCapture(event.pointerId);
 });
-for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-  canvas.addEventListener(type, () => { pointer.down = false; });
+canvas.addEventListener("pointermove", event => {
+  if (event.pointerId !== stick.id) return;
+  if (event.cancelable) event.preventDefault();
+  const dx = event.clientX - stick.x;
+  const dy = event.clientY - stick.y;
+  const scale = Math.max(36, Math.hypot(dx, dy));
+  stick.dx = dx / scale;
+  stick.dy = dy / scale;
+  ui.joystick.firstElementChild.style.transform = `translate(${stick.dx * 36}px, ${stick.dy * 36}px)`;
+});
+for (const type of ["touchstart", "touchmove"]) {
+  canvas.addEventListener(type, event => {
+    if (mode === "play" && event.cancelable) event.preventDefault();
+  }, { passive: false });
 }
+canvas.addEventListener("contextmenu", event => event.preventDefault());
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  canvas.addEventListener(type, event => { if (event.pointerId === stick.id) releaseStick(); });
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
 
 reset();
 let previous = performance.now();
