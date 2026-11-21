@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>霧夜守線</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header><div><span class="brand">FOGLINE SURVIVOR</span><h1>霧夜守線</h1></div><button id="pause" disabled>暫停</button></header>
+  <section id="field" aria-label="遊戲場地">
+    <canvas id="game" width="480" height="270" aria-label="像素倖存者戰場"></canvas>
+    <div id="hud" hidden><div><span>體力</span><div id="hearts"></div></div><div><span>存活時間</span><strong id="timer">00:00</strong></div><div><span>擊倒</span><strong id="score">00</strong></div></div>
+    <div id="overlay"><div class="card"><span class="brand">單機像素倖存者</span><h2 id="headline">守住這一夜</h2><p id="description">在霧中穿越街區，用飛刀打倒靠近的殭屍。</p><button id="action">開始遊戲</button></div></div>
+  </section>
+  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 移動</span><span><kbd>滑鼠</kbd> 瞄準／按住投擲</span><span><kbd>空白</kbd> 朝面向投擲</span><span><kbd>數字鍵盤</kbd> 八方瞄準／5 自動鎖敵</span><span><kbd>Esc</kbd> 暫停</span></footer>
+</main>
+<script src="game.js" defer></script>
+</html>
