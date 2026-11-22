@@ -29,3 +29,7 @@ canvas.cutIn { transform-origin: 50% 46%; animation: dialogueCamera .38s ease-ou
   #talkPortrait { animation: none; }
 }
 #weaponDetail h3{font-size:1rem;margin:0 0 5px}#weaponDetail .weaponLore{font-size:.86rem;line-height:1.5;color:#f1d6df}
+
+.vitals{display:flex;align-items:center;gap:5px}#faceIcon{width:clamp(28px,5vw,46px);aspect-ratio:1;image-rendering:pixelated;border:1px solid #89798e}
+/* 第二階段：美鈴選角立繪 */
+.portrait.meiling{background-image:url(assets/meiling-attack.png)}.portrait.blink.meiling{background-image:url(assets/meiling-select-blink.webp)}

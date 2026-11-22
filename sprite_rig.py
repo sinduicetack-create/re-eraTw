@@ -6,16 +6,22 @@ LOADOUT = {"sakuya": ("knife", "fan", "bolt"), "tenshi": ("sword", "longSword", 
 # Six keys: guard, gather, lead-in, release, overshoot, settle.
 TURNS = {
     "knife": (3,-27,-16,22,29,10), "fan": (-29,32,21,-33,6,0),
-    "sword": (-8,-57,-42,26,58,21), "longSword": (-12,-69,-27,83,179,280),
+    "sword": (-8,-35,-58,-9,47,12), "longSword": (-8,-44,-83,2,132,291),
     "pulse": (5,-12,-18,9,18,5), "bolt": (0,-18,-12,14,22,6),
 }
 WEIGHT = ((0,0,0),(-2,-1,-3),(-1,1,-2),(3,4,-3),(4,3,-4),(1,1,-1))
-GRIP = ((5,7,41),(6,6,52),(5,8,53),(1,12,44),(-5,9,39),(0,7,41))
-EDGE = ((0.68,0.26,0.68),(0.48,-0.74,0.47),(0.71,-0.31,0.63),
-        (-0.25,0.96,0.10),(-0.85,0.46,-0.24),(-0.54,0.55,0.63))
-THROW = ((9,5,40),(9,2,51),(10,5,50),(6,16,46),(3,15,43),(7,8,40))
-RIGHT_CUT = ((12,1,52),(-4,13,39),(5,6,38),(9,3,42),(4,19,44),(8,5,40))
-LEFT_CUT = ((-7,5,41),(-10,2,43),(-13,1,50),(3,14,39),(-6,9,41),(-8,5,40))
+# Both hands ride the same hilt. Local +y is forward, +z is up.
+SWORD_GRIP = {
+    "sword": ((5,7,41),(7,3,45),(7,3,56),(3,12,46),(-5,11,38),(3,7,41)),
+    "longSword": ((5,7,41),(5,6,48),(4,5,53),(3,8,50),(3,9,45),(4,7,42)),
+}
+SWORD_EDGE = {
+    "sword": ((.68,.26,.68),(.65,-.48,.58),(.36,-.63,.70),(.16,.97,-.20),(-.67,.64,-.34),(.38,.48,.70)),
+    "longSword": ((.68,.26,.68),(.76,-.43,.43),(.52,-.68,.50),(.48,.82,.16),(.78,.60,-.12),(.51,.53,.58)),
+}
+THROW = ((8,2,31),(9,2,51),(10,5,50),(6,16,46),(3,15,43),(8,3,32))
+RIGHT_CUT = ((8,2,31),(-4,13,39),(5,6,38),(9,3,42),(4,19,44),(8,2,31))
+LEFT_CUT = ((-3,8,47),(-7,6,47),(-13,1,50),(3,14,39),(-6,9,44),(-3,8,47))
 CHARM = ((7,5,40),(2,7,48),(4,9,52),(6,14,47),(9,12,44),(8,5,42))
 STONE = ((8,4,39),(8,3,53),(6,5,60),(5,10,47),(8,8,37),(8,6,40))
 
@@ -38,6 +44,11 @@ class Pose:
         self.pivot = math.radians((0,-12,-8,57,145,253)[key]) if weapon=="longSword" else 0
         self.toe = np.array((-math.sin(self.pivot),math.cos(self.pivot),0))
         self.shift = np.array(WEIGHT[key]) * (1 if name=="tenshi" else 0.64)
+        if weapon in SWORD_GRIP:
+            # Load the rear hip, then drive the shoulders over the planted lead foot.
+            self.shift += (0, (0,-2,-3,0,2,0)[key], (0,-2,-1,-2,-1,0)[key])
+        if weapon=="fan":
+            self.shift += (0, (0,1,-2,2,4,0)[key], (0,-1,0,-2,-2,0)[key])
         cycle = step / 8
         swing = math.sin(2 * math.pi * cycle)
         bounce = math.cos(4 * math.pi * cycle)
@@ -51,13 +62,22 @@ class Pose:
                 self.shift = np.array((swing, 2.8, -9.0 + swing))
         self.limbs = []
         self.hands = {}
-        self.blade = unit(np.array(EDGE[key]))
-        grip = np.array(GRIP[key],dtype=float)
+        if weapon in SWORD_GRIP:
+            self.blade = unit(np.array(SWORD_EDGE[weapon][key]))
+            grip = np.array(SWORD_GRIP[weapon][key],dtype=float)
         for side in (-1,1):
             hip = self.body((side*4,0,32))
             spread = 1.8 if name=="tenshi" else 0.8
-            pivot = (0,1,1,3,4,1)[key] if weapon=="longSword" else 0
+            pivot = (0,1,1,1,1,1)[key] if weapon=="longSword" else 0
             ankle = np.array((side*(5+spread),side*(2+spread+4*stride+pivot),4+max(0,side*stride)*2))
+            if weapon in SWORD_GRIP:
+                if side == 1:
+                    ankle[1] += (0,-1,2,4,4,2)[key]
+                    ankle[2] += (0,1,4,0,0,0)[key]
+                else:
+                    ankle[1] -= (0,2,3,3,2,0)[key]
+            if weapon=="fan":
+                ankle[1] += side*(0,2,1,4,7,1)[key]
             if gait in ("walk","run"):
                 # During stance the foot travels backward at constant speed.
                 # During swing it rises and returns in a smooth arc.
@@ -88,7 +108,7 @@ class Pose:
             elif weapon=="fan":
                 wrist = RIGHT_CUT[key] if side==1 else LEFT_CUT[key]
             elif weapon=="knife":
-                wrist = THROW[key] if side==1 else (-11,6+(key in (2,3)),40+int(key==1)*2)
+                wrist = THROW[key] if side==1 else (-3,8+(key in (2,3)),47+int(key==1))
             else:
                 x,y,z = CHARM[key]
                 wrist = (x,y,z) if side==1 else ((-4,7,45) if name=="sakuya" else (-10,2,42))

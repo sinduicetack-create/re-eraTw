@@ -111,10 +111,14 @@ def sculpt(name, phase, cloth, weapon=None, key=None, include_head=True, gait=No
     if gait:
         sway = 1.7*math.sin(step*math.pi/4-0.7) - (3 if gait!="walk" else 0)
     sway += (0,1,2,-3,-5,-2)[key] * (1.3 if not maid else 0.4)
+    if weapon in ("sword","longSword"):
+        sway += (0,1,2,3,-2,-3)[key] * (1.4 if weapon=="longSword" else 0.8)
     hem = 31 if maid else 32
     theta = np.arctan2(Y-sway*0.6, X)
     flare = np.clip((39-Z)/(39-hem),0,1)
     radius = 5.1 + flare*((8.4 if maid else 10.7) + 1.3*np.cos(9*theta))
+    if weapon=="longSword":
+        radius += flare*(0,0,1,3,4,2)[key]
     skirt = (Z>=hem) & (Z<=39) & (X**2+((Y-sway*0.6)*1.32)**2 <= radius**2)
     s.paint(skirt, cloth)
     s.paint(skirt & (np.cos(9*theta)<-0.55), "#293e6c" if maid else "#699ed6")
@@ -219,6 +223,8 @@ def sculpt(name, phase, cloth, weapon=None, key=None, include_head=True, gait=No
             axis = (side,0.55,0.38)
             if weapon=="fan":
                 axis = (0,1,0.05) if key==4 else (side*(1 if key in (0,2,5) else -1),0.85,0.25)
+            if key in (0,5) or (weapon=="knife" and side==-1):
+                axis = (0.3,0.4,-1) if side==1 else (0.65,0.35,0.8)
             d=unit(rig.upper(axis)-rig.upper((0,0,0)))
             s.stroke(hand+d,hand+3*d,(1,1,1),"#814752" if side==1 else "#37584e")
             s.stroke(hand+3*d,hand+12*d,(1.2,1,1.2),"#c1d6e7")
@@ -288,6 +294,34 @@ def bake(volume, angle, normals, shadow=True):
     return base
 
 
+def sword_arc(weapon, key, angle):
+    """Project the last part of the blade's travel into the same cell as the wrists."""
+    prev = Pose("tenshi",weapon,key-1)
+    curr = Pose("tenshi",weapon,key)
+    cs, sn = math.cos(angle), math.sin(angle)
+    length = 24 if weapon=="longSword" else 18
+    vectors = [p.upper(p.blade)-p.upper((0,0,0)) for p in (prev,curr)]
+    yaws = [math.atan2(v[1],v[0]) for v in vectors]
+    turn = (yaws[1]-yaws[0]+math.pi) % math.tau-math.pi
+    pitches = [math.asin(np.clip(v[2],-1,1)) for v in vectors]
+    def point(t, radius):
+        yaw = yaws[0]+turn*t
+        pitch = pitches[0]+(pitches[1]-pitches[0])*t
+        hand = prev.hands[1]*(1-t)+curr.hands[1]*t
+        x,y,z = hand+radius*np.array((math.cos(yaw)*math.cos(pitch),
+                                      math.sin(yaw)*math.cos(pitch),math.sin(pitch)))
+        return (round(ANCHOR[0]+cs*x-sn*y), round(ANCHOR[1]+0.68*(sn*x+cs*y)-z))
+    arc = Image.new("RGBA",(SIZE,SIZE))
+    pen = ImageDraw.Draw(arc)
+    times = np.linspace(0.22,1,17)
+    outer = [point(t,length) for t in times]
+    for depth,color in ((0.34,"#ba3652"),(0.17,"#f36340"),(0.055,"#ffd287")):
+        inner = [point(t,length*(1-depth*math.sin(math.pi*i/(len(times)-1))))
+                 for i,t in enumerate(times)]
+        pen.polygon(outer+inner[::-1],fill=color)
+    return arc
+
+
 def clip_layout(name):
     weapons = LOADOUT[name]
     cells = [(weapons[0], phase, key) for phase,key in enumerate((0,1,3,5,0,0,0))]
@@ -320,6 +354,22 @@ def draw_rig(name, weapon, key, angle):
         d=rig.upper(rig.blade)-rig.upper((0,0,0))
         pen.line([point(rig.hands[-1]),point(rig.hands[1]+d*18)],fill="#ff856b",width=2)
     return frame
+
+
+def release_grips():
+    # Atlas coordinates of the active wrist at each contact pose, in runner row order.
+    grips = {}
+    for weapon, keys in (("knife", [(3,1)]), ("fan", [(1,1),(3,-1),(4,1)])):
+        grips[weapon] = []
+        for row in range(8):
+            angle = (row-2)*math.pi/4
+            cs, sn = math.cos(angle), math.sin(angle)
+            points = []
+            for key, side in keys:
+                x,y,z = Pose("sakuya",weapon,key).hands[side]
+                points.append([round(ANCHOR[0]+cs*x-sn*y), round(ANCHOR[1]+0.68*(sn*x+cs*y)-z)])
+            grips[weapon].append(points)
+    return grips
 
 
 # Eyelids close quickly and reopen more slowly. The ornament keeps falling
@@ -434,11 +484,25 @@ def bake_movement(name,cloth,assets):
     return sheet
 
 
+def ricochet_icon():
+    icon = Image.new("RGBA", (24, 24))
+    pen = ImageDraw.Draw(icon)
+    pen.line([(2,14),(3,5),(18,5),(12,11)], fill="#7499cb", width=2)
+    pen.line([(3,5),(18,5)], fill="#c8eeff")
+    pen.line([(19,2),(19,8)], fill="#e2f5ff")
+    pen.polygon([(3,21),(8,14),(16,9),(12,16)], fill="#627799")
+    pen.polygon([(3,21),(9,14),(15,10),(11,15)], fill="#edffff")
+    pen.line([(13,10),(16,13)], fill="#adbecd", width=2)
+    pen.line([(15,10),(18,7)], fill="#813d53", width=2)
+    return icon
+
+
 def main():
     output = ROOT/"character-sprites"
     assets = ROOT/"dist"/"assets"
+    ricochet_icon().save(assets/"weapon-mirror.png")
     metadata = dict(frameSize=SIZE,anchor=ANCHOR,rows=ROWS,baseColumns=POSES,
-                    attackProgress=[0,.17,.34,.48,.65,.82],characters={})
+                    attackProgress=[0,.17,.34,.48,.65,.82],characters={}, grips=release_grips())
     stages = []
     for name, point in (("sakuya",(221,266)), ("tenshi",(294,458))):
         with Image.open(ROOT/"sprite-drafts"/f"{name}-draft.png") as draft:
@@ -461,8 +525,14 @@ def main():
             normals = surface_normals(volume)
             for row in range(8):
                 angle = (row-2)*math.pi/4
-                upper_sheet.paste(bake(upper,angle,upper_normals,shadow=False),(col*SIZE,row*SIZE))
-                atlas.paste(bake(volume,angle,normals),(col*SIZE,row*SIZE))
+                upper_tile = bake(upper,angle,upper_normals,shadow=False)
+                tile = bake(volume,angle,normals)
+                if weapon in ("sword","longSword") and key in (3,4):
+                    arc = sword_arc(weapon,key,angle)
+                    upper_tile = Image.alpha_composite(arc,upper_tile)
+                    tile = Image.alpha_composite(arc,tile)
+                upper_sheet.paste(upper_tile,(col*SIZE,row*SIZE))
+                atlas.paste(tile,(col*SIZE,row*SIZE))
         atlas.paste(atlas.crop((0,2*SIZE,atlas.width,3*SIZE)),(0,8*SIZE))
         for folder in (assets,output):
             atlas.save(folder/f"{name}-attack.png")

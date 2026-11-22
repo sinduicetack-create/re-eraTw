@@ -5,15 +5,17 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const blits = [];
-const ui = { dataset: {}, style: {}, addEventListener() {} };
+const ui = { dataset: {}, style: {}, classList:{toggle(){}}, blur(){}, addEventListener() {} };
 const canvas = {
   ...ui, width: 480, height: 270,
   getBoundingClientRect() { return this; },
-  getContext() { return { drawImage(...args) { blits.push(args); } }; },
+  getContext() { return { setTransform(){}, drawImage(...args) { blits.push(args); } }; },
 };
 const sandbox = vm.createContext({
   assert, blits, console, performance,
-  document: { querySelector: () => canvas, getElementById: () => ({ ...ui }) },
+  document: { querySelector: () => canvas, getElementById: () => ({
+    ...ui, addEventListener(type, fn) { this["on"+type] = fn; }
+  }) },
   window: ui, Image: class {}, ResizeObserver: class { observe() {} },
   requestAnimationFrame() {},
 });
@@ -34,7 +36,8 @@ vm.runInContext(`{
       spawnIn=100;
       releases.length=0;
       const seen = new Set();
-      for (let tick=0;tick<(id==="fan"?73:37);tick++) {
+      const duration = weapons[id].motion ?? (id==="fan" ? 0.58 : 0.29);
+      for (let tick=0;tick<Math.ceil(duration*120)+2;tick++) {
         update(1/120);
         runner(0,126);
         assert.equal(blits.at(-1)[2], 192);
@@ -126,16 +129,17 @@ vm.runInContext(`{
       const range = weaponStats(id, level).range;
       const stages = id === "fan" ? [0, 1, 2] : [0];
       for (const stage of stages) {
-        const reach = stage === 2 ? thrustRange(range) : range;
+        const reach = stage === 2 ? finisherRange(range) : range;
         const damage = weaponStats(id, level).damage;
+        const origin = id === "fan" ? gripOrigin("fan",stage,0) : hero;
         enemies = [[reach,0], [reach+1,0], [-10,0], [20,20]].map(([x,y]) =>
-          ({x:hero.x+x, y:hero.y+y, hp:100}));
+          ({x:origin.x+x, y:origin.y+y, hp:100}));
         if (id === "fan") comboHit({id,level},0,stage);
         else strike({id,level},0);
         const area = sweeps.at(-1);
         assert.equal(area.range, reach);
         assert.deepEqual(enemies.map(e=>100-e.hp),
-          [damage,0,id==="longSword"?damage:0,stage===2?0:damage]);
+          [damage,0,id==="longSword"?damage:0,damage]);
         let boundary;
         Object.assign(ctx, { save(){}, restore(){}, translate(){}, rotate(){}, beginPath(){},
           moveTo(){}, lineTo(){}, closePath(){}, arc(...args){boundary=args;}, clip(){}, fill(){} });
@@ -185,3 +189,133 @@ vm.runInContext(`{
   assert([...nearbyPlants(tree.x,tree.y,16)].some(p=>p.id===tree.id));
 }`,sandbox);
 console.log("Seeded vegetation passed knife, directional blade, impact, revisit and new-run checks.");
+vm.runInContext(`{
+  reset("sakuya");
+  grantWeapon("fan"); hero.weapons[1].level=3; grantWeapon("mirror");
+  assert.deepEqual(hero.weapons.map(w=>w.id),["knife","mirror"]);
+  assert.equal(hero.weapons[1].level,3);
+  for (let row=0; row<8; row++) {
+    const angle=row*Math.PI/4;
+    const hand=gripOrigin("knife",0,angle);
+    strike({id:"knife",level:1},angle);
+    assert.equal(knives.at(-1).x,hand.x);
+    assert.equal(knives.at(-1).y,hand.y);
+    for(let stage=0;stage<3;stage++) {
+      comboHit(hero.weapons[1],angle,stage);
+      const origin=gripOrigin("fan",stage,angle);
+      assert.equal(sweeps.at(-1).x,origin.x);
+      assert.equal(sweeps.at(-1).y,origin.y);
+    }
+    assert.equal(knives.at(-1).bounces,3);
+  }
+  width=160; height=110; hero.x=0; hero.y=100;
+  for(let level=1;level<=10;level++) {
+    comboHit({id:"mirror",level},0,2);
+    const k=knives.at(-1), hp=1000;
+    enemies=[24,46].map(x=>({x,y:k.y,hp}));
+    advanceKnife(k,0.15);
+    assert(enemies.every(e=>e.hp<hp));
+    assert.equal(k.bounces,level-1);
+    assert(k.dx<0 && k.x<79 && k.life>0);
+    advanceKnife(k,10);
+    assert.equal(k.bounces,0);
+    assert.equal(k.life,0);
+  }
+  projectile(Math.PI/4,1200,weaponStats("mirror",1),null,{x:78,y:163},2);
+  const corner=knives.at(-1);
+  advanceKnife(corner,0.02);
+  assert.equal(corner.bounces,1);
+  assert(corner.dx<0 && corner.dy<0);
+}`,sandbox);
+console.log("All eight hand origins, evolution, penetration, ten bounce budgets and corner reflection passed.");
+vm.runInContext(`{
+  for (const [id, stage] of [["sword",0],["longSword",0],["fan",0],["fan",1],["fan",2],["mirror",2]]) {
+    const combo = weapons[id].kind === "combo";
+    reset(combo ? "sakuya" : "tenshi");
+    hero.level=10; hero.moveHold=3; hero.weapons=[]; spawnIn=100;
+    const origin=combo ? gripOrigin("fan",stage,0) : hero;
+    const stats=weaponStats(id,1), reach=stage===2 ? finisherRange(stats.range) : stats.range;
+    const target = dx => ({x:origin.x+dx,y:origin.y,hp:90,speed:0,snap:0,cooldown:10});
+    enemies=[target(reach-5),target(reach+8)];
+    if (combo) comboHit({id,level:1},0,stage); else strike({id,level:1},0);
+    const sweep=sweeps[0], ox=sweep.x-hero.x, oy=sweep.y-hero.y;
+    // Isolate melee contacts from the additional piercing knife on the evolved finisher.
+    knives=[];
+    assert.deepEqual(enemies.map(e=>e.hp),[90-stats.damage,90]);
+    keys.add("KeyD");
+    for(let tick=0; tick<15; tick++) {
+      update(1/120);
+      assert.equal(hero.gait,combo?"run":"ride");
+      assert(Math.abs(sweep.x-hero.x-ox)<1e-8 && Math.abs(sweep.y-hero.y-oy)<1e-8);
+    }
+    keys.clear();
+    assert.deepEqual(enemies.map(e=>e.hp),[90-stats.damage,90-stats.damage]);
+  }
+  reset("sakuya");
+  hero.weapons=[]; spawnIn=100;
+  strike({id:"knife",level:1},0);
+  comboHit({id:"mirror",level:1},0,2);
+  const target={x:hero.x+100,y:hero.y,hp:60,speed:0,snap:0,cooldown:10};
+  enemies=[target];
+  strike({id:"bolt",level:1},0);
+  const positions=knives.map(k=>[k.x,k.y]);
+  hero.y+=12;
+  update(1/120);
+  knives.forEach((k,i)=>assert(Math.hypot(k.x-positions[i][0],k.y-positions[i][1])<=k.speed/120+1e-6));
+}`,sandbox);
+console.log("Running and riding melee followed each owner, hit new targets once, and left launched projectiles independent.");
+vm.runInContext(`{
+  function startBattle() {
+    reset("tenshi"); setMode("intro");
+    assert.equal(enemies.length,0);
+    while (mode==="intro") ui.action.onclick();
+    assert.equal(mode,"play");
+    assert.equal(enemies.length,1);
+    assert(enemies[0].boss && enemies[0].y > hero.y && enemies[0].y < hero.y + height/2);
+    spawnIn=1000;
+    hero.weapons[0].timer=100;
+  }
+  function mobs(n) {
+    for (let i=0;i<n;i++) hitEnemy({x:hero.x+180,y:hero.y,hp:1},1);
+  }
+  function defeatMeiling() {
+    hitEnemy(gateBoss,gateBoss.hp);
+    update(1.16);
+    assert.equal(gateBoss,null);
+  }
+  const step=()=>update(1/60);
+  startBattle();
+  hitEnemy(enemies[0],enemies[0].hp);
+  assert.equal(smallDefeats,0);
+  mobs(49);step();assert.equal(enemies.filter(e=>e.boss).length,0);
+  mobs(1);step();assert.equal(enemies.filter(e=>e.boss).length,1);
+  mobs(100);step();assert.equal(enemies.filter(e=>e.boss).length,3);
+  // 第二階段：天子路線先打紅美鈴（03:00，北門），倒下 45 秒後咲夜登場，兩位都倒下才通關。
+  const talk=()=>{ assert.equal(mode,"intro"); while (mode==="intro") ui.action.onclick(); assert.equal(mode,"play"); };
+  elapsed=179.9;step();assert.equal(gateBoss,null);
+  elapsed=180;step();assert(gateBoss && gateBoss.kit==="meiling");
+  talk();
+  step();assert.equal(enemies.filter(e=>e.gateBoss).length,1);
+  defeatMeiling();assert.equal(mode,"play");
+  assert(Math.abs(nextBossAt-elapsed-45)<1e-9);
+  elapsed=nextBossAt-0.1;step();assert.equal(gateBoss,null);
+  elapsed=nextBossAt;step();assert(gateBoss && gateBoss.kit==="sakuya");
+  talk();
+  defeatMeiling();assert.equal(mode,"victory");
+  assert(!ui.backToSelect.hidden && !ui.action.hidden);
+  const before=hero, weapon=hero.weapons[0], time=elapsed;
+  ui.action.onclick();
+  assert(endless && mode==="play" && hero===before && hero.weapons[0]===weapon && elapsed===time);
+  mobs(99);step();assert.equal(gateBoss,null);
+  mobs(1);step();assert(gateBoss && gateBoss.kit==="meiling");
+  assert.equal(mode,"play");
+  mobs(100);step();assert.equal(enemies.filter(e=>e.gateBoss).length,1);
+  defeatMeiling();assert.equal(mode,"play");
+  step();assert(gateBoss && gateBoss.kit==="sakuya");
+  defeatMeiling();step();assert.equal(gateBoss,null);
+  startBattle();assert(!endless && smallDefeats===0 && defeats===0);
+  elapsed=180;step();talk();defeatMeiling();
+  elapsed=nextBossAt;step();talk();defeatMeiling();
+  ui.backToSelect.onclick();assert.equal(mode,"ready");
+}`,sandbox);
+console.log("Opening miniboss, 50-mob milestones, two-boss route with a 45 s gap, both clear choices and alternating endless rematches passed.");

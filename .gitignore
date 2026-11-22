@@ -1,0 +1,7 @@
+# 本機備份
+*.bak_*
+# Python 快取
+__pycache__/
+*.pyc
+# 本機工具設定
+.openai/
