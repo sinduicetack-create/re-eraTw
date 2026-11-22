@@ -9,6 +9,7 @@ const arena = { left: -576, right: 576, top: 0, bottom: 1320 };
 const keys = new Set();
 const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
 const chunks = new Map();
+const plantHealth = new Map();
 const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "talkPortrait", "action", "level", "xp", "select", "upgrades", "joystick", "inventory", "weaponList", "weaponDetail", "backToSelect", "codex", "timeStop", "objective", "bossHealth"].map(id => [id, document.getElementById(id)]));
 const maxWeaponLevel = 10;
 const fighters = {
@@ -123,6 +124,7 @@ function reset(character = "sakuya") {
   }
   seed = Math.floor(Math.random() * 2147483647);
   chunks.clear();
+  plantHealth.clear();
   hero = { x: 0, y: 126, hp: 5, angle: Math.PI / 2, attackAngle: Math.PI / 2,
     attack: 0, attackDuration: 0.29, activeWeapon: null, pending: false, invulnerable: 0, walking: false, poseClock: 0, blinkTime: -2.3, eyeDrop: null, gait: "walk", stridePhase: 0, moveHold: 0,
     character, xp: 0, level: 1, facing: Math.PI / 2, timeCharge: 0, frozen: 0, dustTimer: 0,
@@ -170,7 +172,9 @@ function chunk(x, y) {
     for (let i = 0; i < 13; i++) {
       const px = x * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 1) * (chunkSize - 24));
       const py = y * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 2) * (chunkSize - 24));
-      if (Math.hypot(px, py) > 24) props.push({ x: px, y: py, kind: Math.floor(hash(x, y, i * 3 + 3) * 5) });
+      if (py < 63 || py >= arena.bottom || px < arena.left || px >= arena.right) continue;
+      const kind = Math.floor(hash(x, y, i * 3 + 3) * 5);
+      props.push({ x: px, y: py, kind, id: key + ":" + i, maxHp: [4, 1][kind] ?? 0 });
     }
     if (chunks.size >= 100) chunks.delete(chunks.keys().next().value);
     chunks.set(key, props);
@@ -183,14 +187,46 @@ function rect(x, y, w, h, color) {
   ctx.fillRect(Math.round(x), Math.round(y), w, h);
 }
 
+function* nearbyPlants(x, y, radius) {
+  const minX = Math.max(x-radius, arena.left), maxX = Math.min(x+radius, arena.right);
+  const minY = Math.max(y-radius, 63), maxY = Math.min(y+radius, arena.bottom);
+  for (let cy = Math.floor(minY/chunkSize); cy <= Math.floor(maxY/chunkSize); cy++) {
+    for (let cx = Math.floor(minX/chunkSize); cx <= Math.floor(maxX/chunkSize); cx++) {
+      for (const prop of chunk(cx, cy)) {
+        if (prop.maxHp && plantHealth.get(prop.id) !== 0 && Math.hypot(prop.x-x, prop.y-y) <= radius) yield prop;
+      }
+    }
+  }
+}
+
+function hitPlant(prop, damage) {
+  const hp = Math.max(0, (plantHealth.get(prop.id) ?? prop.maxHp) - damage);
+  plantHealth.set(prop.id, hp);
+  burst(prop.x, prop.y, prop.kind === 0 ? "#c6a272" : "#80ac77");
+}
+
 function scenery(prop, x, y) {
-  if (prop.kind <= 1) {
+  const hp = plantHealth.get(prop.id) ?? prop.maxHp;
+  if (prop.kind === 0 && hp === 0) {
+    rect(x-5,y-2,10,4,"#483c41");
+    rect(x-3,y-4,7,4,"#805c53");
+    rect(x-3,y-5,7,2,"#bc9977");
+  } else if (prop.kind === 0) {
     rect(x - 10, y - 3, 23, 6, "#191923");
     rect(x - 2, y - 13, 5, 15, "#614a48");
     rect(x - 9, y - 20, 18, 12, "#272638");
     rect(x - 6, y - 23, 13, 14, "#46384c");
     rect(x - 9, y - 16, 15, 7, "#634453");
     rect(x - 5, y - 19, 5, 3, "#85555a");
+    if (hp < prop.maxHp) rect(x-2,y-5,3,2,"#ca9b76");
+  } else if (prop.kind === 1) {
+    rect(x-9,y-1,19,3,"#252c32");
+    for (let i = 0; i < 5; i++) {
+      const bx = x-8+i*4;
+      const h = hp ? [5,9,7,10,4][i] : 2;
+      rect(bx,y-h,3,h,"#41594e");
+      rect(bx+(i%2?1:-1),y-h-1,2,hp?4:1,hp?"#739276":"#9ea17a");
+    }
   } else if (prop.kind === 2) {
     rect(x - 6, y - 4, 15, 6, "#151621");
     rect(x - 6, y - 10, 13, 9, "#454453");
@@ -396,7 +432,6 @@ function render() {
   for (let cy = Math.floor((top - 26) / chunkSize); cy <= Math.floor((top + height + 26) / chunkSize); cy++) {
     for (let cx = Math.floor((left - 26) / chunkSize); cx <= Math.floor((left + width + 26) / chunkSize); cx++) {
       for (const prop of chunk(cx, cy)) {
-        if (prop.y < 63 || prop.y >= arena.bottom || prop.x < arena.left || prop.x >= arena.right) continue;
         draws.push({ y: prop.y, draw: () => scenery(prop, prop.x - left, prop.y - top) });
       }
     }
@@ -503,6 +538,7 @@ function updateKeystones(dt) {
     for (const enemy of enemies) {
       if (Math.hypot(enemy.x - stone.x, enemy.y - stone.y) <= stone.range) hitEnemy(enemy, stone.damage);
     }
+    for (const plant of nearbyPlants(stone.x, stone.y, stone.range)) hitPlant(plant, stone.damage);
   }
   fallingStones = fallingStones.filter(stone => stone.age < stone.fallTime + 0.35);
 }
@@ -656,6 +692,9 @@ function bladeHit(angle, range, halfArc, damage, style, duration) {
   sweeps.push({ x: hero.x, y: hero.y, angle, range, halfArc, style, duration, life: duration });
   for (const enemy of enemies) {
     if (inSweep(enemy, angle, range, halfArc)) hitEnemy(enemy, damage);
+  }
+  for (const plant of nearbyPlants(hero.x, hero.y, range)) {
+    if (inSweep(plant, angle, range, halfArc)) hitPlant(plant, damage);
   }
 }
 
@@ -906,12 +945,26 @@ function update(dt) {
     const spec = weapons[weapon.id];
     const range = worldRange(weapon.id, weaponStats(weapon.id, weapon.level));
     const directional = spec.kind === "combo" || spec.kind === "slash";
-    if (directional && !enemies.some(enemy => enemy.hp > 0 &&
-      (inSweep(enemy, hero.facing, range, spec.halfArc) ||
-       (spec.kind === "combo" && inSweep(enemy, hero.facing, thrustRange(range), Math.PI / 9))))) continue;
-    if (!directional && (!target || distance > range)) continue;
+    let aim = target;
+    if (directional) {
+      const reaches = actor => inSweep(actor, hero.facing, range, spec.halfArc) ||
+        (spec.kind === "combo" && inSweep(actor, hero.facing, thrustRange(range), Math.PI / 9));
+      if (!enemies.some(enemy => enemy.hp > 0 && reaches(enemy))) {
+        const reach = spec.kind === "combo" ? thrustRange(range) : range;
+        if (![...nearbyPlants(hero.x, hero.y, reach)].some(reaches)) continue;
+      }
+    } else if (!target || distance > range) {
+      if (weapon.id !== "knife") continue;
+      let closest = Math.min(range, 120);
+      aim = null;
+      for (const plant of nearbyPlants(hero.x, hero.y, closest)) {
+        const gap = Math.hypot(plant.x-hero.x, plant.y-hero.y);
+        if (gap <= closest) { aim = plant; closest = gap; }
+      }
+      if (!aim) continue;
+    }
     chosen = weapon;
-    chosenAngle = directional ? hero.facing : Math.atan2(target.y - hero.y, target.x - hero.x);
+    chosenAngle = directional ? hero.facing : Math.atan2(aim.y - hero.y, aim.x - hero.x);
   }
   if (chosen) {
     chosen.timer = weapons[chosen.id].cooldown;
@@ -948,10 +1001,18 @@ function update(dt) {
       }
     }
     const travel = Math.min(k.remaining, k.speed * dt);
+    const startX = k.x, startY = k.y;
     k.x += k.dx * travel;
     k.y += k.dy * travel;
     k.remaining -= travel;
     k.life = k.remaining / k.speed;
+    for (const plant of nearbyPlants((startX+k.x)/2, (startY+k.y)/2, travel/2+8)) {
+      if (k.hit.has(plant.id)) continue;
+      const along = Math.max(0, Math.min(travel, (plant.x-startX)*k.dx + (plant.y-startY)*k.dy));
+      if (Math.hypot(plant.x-startX-along*k.dx, plant.y-startY-along*k.dy) > 8) continue;
+      k.hit.add(plant.id);
+      hitPlant(plant, k.damage);
+    }
     for (const enemy of enemies) {
       if (enemy.hp <= 0 || k.hit.has(enemy) || Math.hypot(enemy.x - k.x, enemy.y - k.y) >= (enemy.gateBoss ? 22 : enemy.boss ? 15 : 9)) continue;
       k.hit.add(enemy);
