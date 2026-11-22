@@ -11,14 +11,15 @@
     <div id="hud" hidden><div><span>體力</span><div id="hearts"></div></div><div><span>存活時間</span><strong id="timer">00:00</strong></div><div><span>擊倒</span><strong id="score">00</strong></div><div><span id="level">Lv.1</span><progress id="xp" value="0" max="1" aria-label="經驗值"></progress></div><button id="timeStop" hidden disabled>時停 0%</button></div>
     <div id="joystick" aria-hidden="true" hidden><div></div></div>
     <div id="stageInfo"><span id="objective"></span><progress id="bossHealth" hidden value="0" max="1" aria-label="紅美鈴體力"></progress></div>
-    <div id="overlay"><div class="card"><h2 id="headline">選擇角色</h2><p id="description">在紅魔館門前守到三分鐘，擊退門番。</p><div id="select">
+    <div id="overlay"><div class="card"><img id="talkPortrait" alt="" hidden><h2 id="headline">選擇角色</h2><p id="description">在紅魔館門前守到三分鐘，擊退門番。持續移動可加速，搖桿輕推可慢走。</p><div id="select">
       <button data-character="sakuya"><span class="portrait blink sakuya"></span><strong>咲夜</strong><small>遠距離飛刀 · 時停吸收掉落物</small></button>
-      <button data-character="tenshi"><span class="portrait blink tenshi"></span><strong>天子</strong><small>近距離緋想劍 · 升級提高跑速</small></button>
+      <button data-character="tenshi"><span class="portrait blink tenshi"></span><strong>天子</strong><small>近距離緋想劍 · 持續移動乘要石</small></button>
     </div><div id="upgrades" hidden></div>
     <section id="inventory" hidden aria-label="持有武器"><div id="weaponList"></div><div id="weaponDetail"></div></section>
     <div id="pauseActions"><button id="codex">武器圖鑑</button><button id="action" hidden>繼續遊戲</button><button id="backToSelect" hidden>返回選角</button></div></div></div>
   </section>
-  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 或觸控拖曳移動</span><span>主武器自動瞄準</span><span><kbd>Shift</kbd> 咲夜時停</span><span><kbd>Esc</kbd> 暫停</span></footer>
+  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 或觸控拖曳移動，持續推滿加速</span><span>主武器自動瞄準</span><span><kbd>Shift</kbd> 咲夜時停</span><span><kbd>Esc</kbd> 暫停</span></footer>
 </main>
+<script src="assets/poses.js" defer></script>
 <script src="game.js" defer></script>
 </html>

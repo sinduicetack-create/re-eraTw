@@ -9,25 +9,33 @@ const arena = { left: -576, right: 576, top: 0, bottom: 1320 };
 const keys = new Set();
 const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
 const chunks = new Map();
-const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "action", "level", "xp", "select", "upgrades", "joystick", "inventory", "weaponList", "weaponDetail", "backToSelect", "codex", "timeStop", "objective", "bossHealth"].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "talkPortrait", "action", "level", "xp", "select", "upgrades", "joystick", "inventory", "weaponList", "weaponDetail", "backToSelect", "codex", "timeStop", "objective", "bossHealth"].map(id => [id, document.getElementById(id)]));
 const maxWeaponLevel = 10;
 const fighters = {
   sakuya: { name: "咲夜", primary: "knife", reward: "fan",
-    intro: "本該不可能入侵的殭屍全都跑來了，源頭就是門口。我不太清楚敵人是殭屍還是不乖乖守護門口的門番。總之先一併清理吧。" },
+    intro: [
+      ["A", "本該不可能入侵的殭屍全都跑來了，源頭就是門口。"],
+      ["B", "我不太清楚敵人是殭屍還是不乖乖守護門口的門番。"],
+      ["C", "總之先一併清理吧。"]
+    ] },
   tenshi: { name: "天子", primary: "sword", reward: "longSword",
-    intro: "這次可不是我當黑幕，但尋找黑幕不失為有趣之事。這麼有趣的殭屍大爆發可不是年年都有呢。" }
+    intro: [
+      ["A", "這次可不是我當黑幕，但尋找黑幕不失為有趣之事。"],
+      ["C", "這麼有趣的殭屍大爆發可不是年年都有呢。"]
+    ] }
 };
 const weaponLore = {
   sword: "天界之寶，比那名居一族世代相傳用以控制緋紅色氣質之物。威力不在於其鋒利，而是能控制並引發氣候災害。",
   longSword: "天人心所微細，想時非有想之為是作「非想」，但仍有想之態，故為「非非想」。此天為世之頂，是此世道修者所能及的最高境界。",
   knife: "咲夜的飛刀，你以為有很多把嗎？瀟灑女僕的心細，只有她自己知道。毫不浪費地撿回每一把並同時時停重新研磨洗滌、再次使用，才能避免浪費與疾病的交互感染。",
+  fan: "咲夜一手壓低刀鋒，另一手從反側切回。兩道銀光交錯之際，最後一刀已刺向正前方。",
   pulse: "鎮壓大地的靈石",
   bolt: "紅白巫女親手抄寫作為家計生計而販售。"
 };
 const weapons = {
   knife: { name: "飛刀", kind: "bolt", text: "瞄準最近敵人。Lv.5 開始可穿過一個目標。", damage: 1, gain: 1, range: 1.5, reach: 0.06, viewport: true, cooldown: 0.42 },
   sword: { name: "緋想劍", kind: "slash", text: "朝角色面向揮擊，命中正前方扇形內所有敵人。", damage: 2, gain: 1, range: 54, reach: 4, halfArc: Math.PI / 3, cooldown: 0.68 },
-  fan: { name: "雙重飛刀", kind: "fan", text: "小頭目武器。朝最後一次移動的方向散射。", damage: 2, gain: 1, range: 128, reach: 12, cooldown: 1.7 },
+  fan: { name: "銀刃連舞", kind: "combo", text: "咲夜專屬。朝移動面向交替劈砍兩次，再向正中突刺。每段可命中範圍內的所有敵人。", damage: 2, gain: 1, range: 76, reach: 5, halfArc: Math.PI * 0.39, cooldown: 1.7 },
   longSword: { name: "非想非非想天", kind: "slash", text: "緋想劍的進化型態。繼承等級，以更高傷害和更大半徑環斬周身敵人。", damage: 4, gain: 1, range: 96, reach: 7, halfArc: Math.PI, cooldown: 0.68 },
   pulse: { name: "要石", kind: "pulse", text: "天子專屬。近身有敵時召喚要石砸落，落地震波命中落點周圍的敵人。", damage: 1, gain: 1, range: 65, reach: 4, cooldown: 3.4 },
   bolt: { name: "靈符", kind: "talisman", text: "通用武器。自動追蹤半個畫面長邊內的最近敵人。", damage: 1, gain: 1, range: 0.5, reach: 0.045, viewport: true, cooldown: 1.9 }
@@ -78,7 +86,6 @@ function weaponStats(id, level) {
   return {
     damage: spec.damage + growth * spec.gain,
     range: spec.range + growth * spec.reach,
-    shots: id === "fan" ? 2 + Math.floor(level / 2) : 1,
     pierce: id === "knife" && level >= 5 ? 1 : 0
   };
 }
@@ -91,32 +98,33 @@ function weaponSummary(id, level) {
   const stats = weaponStats(id, level);
   const spec = weapons[id];
   const range = spec.viewport ? `${stats.range.toFixed(2)} × 畫面長邊` : `${stats.range} px`;
-  const extra = id === "fan" ? ` · ${stats.shots} 把飛刀` : stats.pierce ? " · 穿透 1 個敵人" : "";
+  if (spec.kind === "combo") return `每段傷害 ${stats.damage} · 劈砍半徑 ${range} · 突刺 ${thrustRange(stats.range)} px · 共三段`;
+  const extra = stats.pierce ? " · 穿透 1 個敵人" : "";
   return `傷害 ${stats.damage} · ${spec.kind === "slash" || spec.kind === "pulse" ? "半徑" : "射程"} ${range}${extra}`;
 }
 for (const [id, fighter] of Object.entries(fighters)) {
+  fighter.movement = new Image();
+  fighter.upper = new Image();
+  fighter.blink = new Image();
+  fighter.eyeDrop = new Image();
   fighter.atlas = new Image();
-  fighter.atlas.addEventListener("load", () => {
-    const layer = document.createElement("canvas");
-    layer.width = fighter.atlas.naturalWidth;
-    layer.height = fighter.atlas.naturalHeight;
-    const ink = layer.getContext("2d");
-    ink.drawImage(fighter.atlas, 0, 0);
-    ink.globalCompositeOperation = "source-in";
-    ink.fillStyle = id === "sakuya" ? "#475170" : "#393260";
-    ink.fillRect(0, 0, layer.width, layer.height);
-    fighter.depthAtlas = layer;
-  });
   fighter.atlas.src = `assets/${id}-attack.png`;
 }
 let mode = "ready";
 let seed, hero, enemies, knives, sparks, drops, sweeps, fallingStones, hostileShots, gateBoss, elapsed, defeats, spawnIn, nextBoss, selectedWeapon;
 
 function reset(character = "sakuya") {
+  const fighter = fighters[character];
+  if (!fighter.movement.src) {
+    fighter.movement.src = `assets/${character}-movement.png`;
+    fighter.blink.src = `assets/${character}-idle-blink.png`;
+    fighter.eyeDrop.src = `assets/${character}-eye-drop.png`;
+    fighter.upper.src = `assets/${character}-attack-upper.png`;
+  }
   seed = Math.floor(Math.random() * 2147483647);
   chunks.clear();
   hero = { x: 0, y: 126, hp: 5, angle: Math.PI / 2, attackAngle: Math.PI / 2,
-    attack: 0, pending: false, invulnerable: 0, walking: false,
+    attack: 0, attackDuration: 0.29, activeWeapon: null, pending: false, invulnerable: 0, walking: false, poseClock: 0, blinkTime: -2.3, eyeDrop: null, gait: "walk", stridePhase: 0, moveHold: 0,
     character, xp: 0, level: 1, facing: Math.PI / 2, timeCharge: 0, frozen: 0, dustTimer: 0,
     weapons: [{ id: fighters[character].primary, level: 1, timer: 0 }] };
   enemies = [];
@@ -200,24 +208,54 @@ function scenery(prop, x, y) {
 
 function runner(x, y) {
   if (hero.invulnerable > 0 && Math.floor(hero.invulnerable * 22) % 2 === 0) return;
-  const { atlas, depthAtlas } = fighters[hero.character];
+  const { atlas } = fighters[hero.character];
   if (!atlas.complete || !atlas.naturalWidth) return;
   const angle = hero.attack > 0 ? hero.attackAngle : hero.angle;
   const row = (Math.round(angle / (Math.PI / 4)) + 8) % 8;
-  const time = 0.29 - hero.attack;
-  const column = hero.attack <= 0 || time < 0.075 ? 0 : time < 0.14 ? 1 : time < 0.195 ? 2 : 3;
-  const bob = hero.walking && hero.attack <= 0 ? Math.floor((elapsed + (hero.frozen > 0 ? 4 - hero.frozen : 0)) * 13) % 2 : 0;
-  const dx = Math.round(x) - 24;
-  const dy = Math.round(y) - 35 - bob;
-  if (depthAtlas) {
-    ctx.save();
-    ctx.globalAlpha = 0.7;
-    for (let z = 0; z < 2; z++) {
-      ctx.drawImage(depthAtlas, column * 48, row * 48, 48, 48, dx - 1, dy + 2 - z, 48, 48);
+  const cell = atlas.naturalHeight / 9;
+  const progress = 1 - hero.attack / hero.attackDuration;
+  let column = 0;
+  if (hero.attack > 0) {
+    const clip = spritePoses.characters[hero.character][hero.activeWeapon.id];
+    if (clip && Math.max(...clip) < atlas.naturalWidth / cell) {
+      const next = spritePoses.attackProgress.findIndex(start => start > progress);
+      column = clip[next < 0 ? clip.length - 1 : Math.max(0, next - 1)];
+    } else {
+      column = progress < 0.26 ? 0 : progress < 0.48 ? 1 : progress < 0.67 ? 2 : 3;
     }
-    ctx.restore();
+  } else if (atlas.naturalWidth >= 7 * cell) {
+    if (hero.walking) column = 4 + Math.floor(hero.poseClock * 8) % 2;
+
   }
-  ctx.drawImage(atlas, column * 48, row * 48, 48, 48, dx, dy, 48, 48);
+  const size = cell === 96 ? 60 : 48;
+  const feet = cell === 96 ? 53 : 35;
+  const left = Math.round(x) - size / 2;
+  const top = Math.round(y) - feet;
+  const { blink } = fighters[hero.character];
+  if (!hero.walking && !hero.attack && hero.blinkTime >= 0 && hero.blinkTime < 0.315 && blink.naturalWidth) {
+    const phase = hero.blinkTime;
+    const eyelid = phase < 0.055 ? 0 : phase < 0.1 ? 1 : phase < 0.185 ? 2 : phase < 0.250 ? 1 : 0;
+    ctx.drawImage(blink, eyelid*96, row*96, 96, 96, left, top, size, size);
+    return;
+  }
+  const { movement, upper } = fighters[hero.character];
+  if (hero.walking && cell === 96 && movement.naturalWidth && (!hero.attack || upper.naturalWidth)) {
+    const mode = hero.gait === "ride" ? 2 : Number(hero.gait === "run");
+    const step = Math.floor(hero.stridePhase * 8) % 8;
+    const direction = (Math.round(hero.facing / (Math.PI / 4)) + 8) % 8;
+    const sx = (mode * 8 + step) * cell;
+    // Each row packs a whole gait frame and the lower 60 source pixels of its legs.
+    const sy = direction * 156;
+    if (hero.attack > 0) {
+      ctx.drawImage(movement, sx, sy + cell + 4, cell, 56, left, top + 25, size, 35);
+      const bob = mode === 2 ? 5 - Math.round(Math.sin(step * Math.PI / 4)) : Number(step % 4 < 2);
+      ctx.drawImage(upper, column * cell, row * cell, cell, cell, left, top + bob, size, size);
+    } else {
+      ctx.drawImage(movement, sx, sy, cell, cell, left, top, size, size);
+    }
+    return;
+  }
+  ctx.drawImage(atlas, column * cell, row * cell, cell, cell, left, top, size, size);
 }
 
 function zombie(e, x, y) {
@@ -304,6 +342,36 @@ function drawGateBoss(enemy, x, y) {
   }
 }
 
+function updateBlink(dt) {
+  const drop = hero.eyeDrop;
+  if (drop) {
+    drop.age += dt;
+    if (drop.age >= 0.68) hero.eyeDrop = null;
+  }
+  if (hero.walking || hero.attack > 0) {
+    hero.blinkTime = -2.3;
+    return;
+  }
+  const before = hero.blinkTime;
+  hero.blinkTime += dt;
+  if (before < 0.1 && hero.blinkTime >= 0.1 && Math.sin(hero.angle) > -0.4) {
+    const side = Math.cos(hero.angle) < -0.4 ? -1 : 1;
+    hero.eyeDrop = { x: hero.x + side*5, y: hero.y - 34, side, age: 0 };
+  }
+  if (hero.blinkTime >= 0.85) hero.blinkTime = -2.3;
+}
+
+function drawEyeDrop(left, top) {
+  const drop = hero.eyeDrop;
+  const icon = fighters[hero.character].eyeDrop;
+  if (!drop || !icon.naturalWidth) return;
+  const t = drop.age / 0.68;
+  const size = Math.max(2, Math.round(6 * Math.min(1, (1-t)*2.6)));
+  const x = Math.round(drop.x - left + drop.side*(2+7*t) - size/2);
+  const y = Math.round(drop.y - top + 13*t*t - size/2);
+  ctx.drawImage(icon, x, y, size, size);
+}
+
 function render() {
   const left = Math.round(hero.x - width / 2);
   const top = Math.round(hero.y - height / 2);
@@ -338,6 +406,7 @@ function render() {
   draws.push({ y: hero.y, draw: () => runner(hero.x - left, hero.y - top) });
   draws.sort((a, b) => a.y - b.y);
   for (const item of draws) item.draw();
+  drawEyeDrop(left, top);
   for (const drop of drops) {
     const x = drop.x - left;
     const y = drop.y - top + Math.round(Math.sin(elapsed * 6 + drop.x) * 2);
@@ -363,7 +432,12 @@ function render() {
       rect(x - 1, y - 2, 3, 2, "#e75d67");
       rect(x, y + 1, 1, 2, "#c85461");
     } else {
-      for (let i = 0; i < 10; i++) rect(x - k.dx * i, y - k.dy * i, 2, 2, i < 6 ? "#ecf5ff" : k.handle);
+      const tail = Math.min(20, Math.floor((k.distance - k.remaining) / 2));
+      for (let i = tail; i >= 0; i--) {
+        const color = i > 11 ? "#adcede80" : i > 7 ? k.handle : i > 2 ? "#daeff4" : "#ffffff";
+        const size = i >= 3 && i <= 7 ? 3 : 1;
+        rect(x - k.dx * i, y - k.dy * i, size, size, color);
+      }
     }
   }
   for (const shot of hostileShots) {
@@ -437,6 +511,10 @@ function drawSweep(sweep, left, top) {
   const x = Math.round(sweep.x - left);
   const y = Math.round(sweep.y - top);
   const progress = 1 - sweep.life / sweep.duration;
+  if (!sweep.earth) {
+    drawBladeSweep(sweep, x, y, progress);
+    return;
+  }
   const fullCircle = sweep.halfArc === Math.PI;
   const start = sweep.angle - sweep.halfArc;
   const end = fullCircle ? start + 2 * Math.PI :
@@ -447,6 +525,7 @@ function drawSweep(sweep, left, top) {
   if (!fullCircle) ctx.moveTo(x, y);
   ctx.arc(x, y, sweep.range, start, end);
   ctx.closePath();
+  ctx.clip();
   ctx.fillStyle = sweep.earth ? "#c3996d40" : sweep.large ? "#f342674d" : "#ff466436";
   ctx.fill();
   ctx.beginPath();
@@ -457,6 +536,57 @@ function drawSweep(sweep, left, top) {
   ctx.strokeStyle = "#fff2be";
   ctx.lineWidth = 2;
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawBladeSweep(sweep, x, y, progress) {
+  const { range, angle, halfArc, style } = sweep;
+  const fire = style === "flame";
+  const start = angle - halfArc, end = angle + halfArc;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, range, start, end);
+  ctx.closePath();
+  ctx.clip();
+  ctx.globalAlpha = Math.min(1, (1 - progress) * 3);
+  ctx.fillStyle = fire ? "#ff596334" : "#c3e8f130";
+  ctx.fill();
+
+  if (style === "thrust") {
+    ctx.rotate(angle);
+    const breadth = range * Math.sin(halfArc);
+    for (const [scale, color] of [[1, "#8ab8cc"], [0.48, "#e3fffa"], [0.17, "#fff"]]) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(range * 0.55, -breadth * scale);
+      ctx.lineTo(range, 0);
+      ctx.lineTo(range * 0.45, breadth * scale);
+      ctx.fill();
+    }
+  } else {
+    const steps = halfArc === Math.PI ? 72 : 32;
+    const point = (a, r) => ctx.lineTo(Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+    const reverse = style === "backhand";
+    const head = Math.min(1, 0.22 + progress * 2.4);
+    for (const [depth, color] of (fire
+      ? [[0.35, "#bd334c"], [0.24, "#ff643b"], [0.13, "#ffbd54"], [0.05, "#fff3b0"]]
+      : [[0.22, "#789bae"], [0.15, "#cbe8e5"], [0.07, "#fbffff"]])) {
+      ctx.beginPath();
+      const polar = t => reverse ? end - t * (end - start) : start + t * (end - start);
+      for (let i = 0; i <= steps; i++) point(polar(head*i/steps), range);
+      for (let i = steps; i >= 0; i--) {
+        const t = i/steps;
+        const flame = fire ? 0.55 + 0.65 * ((i * 7) % 9) / 8 : 1;
+        point(polar(head*t), range * (1 - depth * flame * Math.sin(Math.PI*t)));
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -505,7 +635,7 @@ function projectile(angle, distance, stats, target = null) {
   const dy = Math.sin(angle);
   const handle = Math.random() < 0.5 ? "#742e42" : "#245545";
   const speed = target ? 205 : 330;
-  knives.push({ x: hero.x, y: hero.y, dx, dy, life: distance / speed,
+  knives.push({ x: hero.x, y: hero.y, dx, dy, life: distance / speed, distance, remaining: distance,
     speed, damage: stats.damage, remainingHits: 1 + stats.pierce, hit: new Set(), handle,
     homing: Boolean(target), target });
 }
@@ -516,6 +646,23 @@ function inSweep(enemy, angle, range, halfArc) {
   const gap = Math.hypot(x, y);
   return gap <= range && (halfArc === Math.PI || gap === 0 ||
     Math.cos(Math.atan2(y, x) - angle) >= Math.cos(halfArc));
+}
+
+function thrustRange(range) {
+  return Math.round(range * 1.25);
+}
+
+function bladeHit(angle, range, halfArc, damage, style, duration) {
+  sweeps.push({ x: hero.x, y: hero.y, angle, range, halfArc, style, duration, life: duration });
+  for (const enemy of enemies) {
+    if (inSweep(enemy, angle, range, halfArc)) hitEnemy(enemy, damage);
+  }
+}
+
+function comboHit(weapon, angle, stage) {
+  const stats = weaponStats(weapon.id, weapon.level);
+  if (stage === 2) bladeHit(angle, thrustRange(stats.range), Math.PI / 9, stats.damage, "thrust", 0.17);
+  else bladeHit(angle, stats.range, weapons.fan.halfArc, stats.damage, stage ? "backhand" : "cut", 0.15);
 }
 
 function strike(weapon, angle) {
@@ -534,22 +681,16 @@ function strike(weapon, angle) {
   }
   if (spec.kind === "talisman") {
     const { target, distance } = nearestEnemy();
-    if (target && distance <= range) projectile(angle, range * 1.25, stats, target);
+    if (target && distance <= range) projectile(angle, range, stats, target);
     return;
   }
-  if (spec.kind === "fan") {
-    for (let i = 0; i < stats.shots; i++) {
-      const offset = (i / (stats.shots - 1) - 0.5) * Math.PI / 3;
-      projectile(angle + offset, range, stats);
-    }
+  if (spec.kind === "combo") {
+    comboHit(weapon, angle, 0);
     return;
   }
   const halfArc = spec.halfArc ?? Math.PI;
   const duration = id === "longSword" ? 0.31 : 0.18;
-  sweeps.push({ x: hero.x, y: hero.y, angle, range, halfArc, duration, life: duration, large: id === "longSword" });
-  for (const enemy of enemies) {
-    if (inSweep(enemy, angle, range, halfArc)) hitEnemy(enemy, stats.damage);
-  }
+  bladeHit(angle, range, halfArc, stats.damage, "flame", duration);
 }
 
 function xpNeeded() {
@@ -677,6 +818,44 @@ function moveSpeed() {
   return hero.character === "tenshi" ? 101 + Math.min(28, (hero.level - 1) * 2.5) : 91;
 }
 
+function updateLocomotion(dx, dy, strength, dt) {
+  const previousX = hero.x;
+  const previousY = hero.y;
+  // Short taps and small stick deflections keep the deliberate walking pace.
+  if (strength >= 0.75) hero.moveHold = Math.min(3, hero.moveHold + dt);
+  else hero.moveHold = 0;
+  const ramp = Math.min(1, Math.max(0, (hero.moveHold - 0.35) / 0.6));
+  const riding = hero.character === "tenshi" ? Math.min(1, Math.max(0, (hero.moveHold - 2) / 0.65)) : 0;
+  const pace = 0.75 + 0.45 * ramp + 0.45 * riding;
+  if (strength > 0.08) {
+    const travel = moveSpeed() * pace * dt / Math.max(1, strength);
+    hero.x += dx * travel;
+    hero.y += dy * travel;
+    clampPosition(hero);
+  }
+  const mx = hero.x - previousX;
+  const my = hero.y - previousY;
+  const distance = Math.hypot(mx, my);
+  hero.walking = distance > 0.0001;
+  if (!hero.walking) {
+    hero.moveHold = hero.stridePhase = 0;
+    hero.gait = "walk";
+    return;
+  }
+  hero.facing = hero.angle = Math.atan2(my, mx);
+  hero.gait = riding >= 0.5 ? "ride" : ramp >= 0.5 ? "run" : "walk";
+  // Project the physical sole travel into world pixels for this camera angle.
+  const projection = Math.hypot(mx / distance, 0.68 * my / distance);
+  const stride = hero.gait === "run" ? 36 : 23.75;
+  const cycle = hero.gait === "ride" ? 105 : stride * projection;
+  hero.stridePhase = (hero.stridePhase + distance / cycle) % 1;
+  hero.dustTimer -= dt;
+  if (hero.character === "tenshi" && hero.level >= 7 && hero.dustTimer <= 0) {
+    sparks.push({ x: hero.x - dx * 5, y: hero.y + 7, dx: -dx * 14, dy: -dy * 14, life: 0.2, color: "#a99089" });
+    hero.dustTimer = 0.08;
+  }
+}
+
 function update(dt) {
   if (gateBoss?.downed > 0) {
     gateBoss.downed -= dt;
@@ -702,47 +881,48 @@ function update(dt) {
   const dx = stick.id === null ? keyX : stick.dx;
   const dy = stick.id === null ? keyY : stick.dy;
   const speed = Math.hypot(dx, dy);
-  hero.walking = speed > 0.08;
-  if (hero.walking) {
-    hero.x += dx / Math.max(1, speed) * moveSpeed() * dt;
-    hero.y += dy / Math.max(1, speed) * moveSpeed() * dt;
-    clampPosition(hero);
-    hero.facing = hero.angle = Math.atan2(dy, dx);
-    hero.dustTimer -= dt;
-    if (hero.character === "tenshi" && hero.level >= 7 && hero.dustTimer <= 0) {
-      sparks.push({ x: hero.x - dx * 5, y: hero.y + 7, dx: -dx * 14, dy: -dy * 14, life: 0.2, color: "#a99089" });
-      hero.dustTimer = 0.08;
-    }
-  }
+  hero.poseClock += dt;
+  updateLocomotion(dx, dy, speed, dt);
   hero.attack = Math.max(0, hero.attack - dt);
   hero.invulnerable = Math.max(0, hero.invulnerable - dt);
-  const primary = hero.weapons[0];
-  if (hero.pending && hero.attack <= 0.15) {
-    strike(primary, hero.attackAngle);
+  const combo = hero.activeWeapon?.id === "fan";
+  const progress = 1 - hero.attack / hero.attackDuration;
+  if (hero.pending && progress >= spritePoses.attackProgress[combo ? 1 : 3]) {
     hero.pending = false;
+    strike(hero.activeWeapon, hero.attackAngle);
   }
-  const { target, distance } = nearestEnemy();
-  for (const weapon of hero.weapons) {
-    weapon.timer -= dt;
-    if (weapon.timer > 0) continue;
-    const { id, level } = weapon;
-    const spec = weapons[id];
-    const directional = id === "fan" || spec.kind === "slash";
-    const range = worldRange(id, weaponStats(id, level));
-    if (spec.kind === "slash" && !enemies.some(enemy =>
-      enemy.hp > 0 && inSweep(enemy, hero.facing, range, spec.halfArc))) continue;
-    if (!directional && (!target || distance > range)) continue;
-    weapon.timer = spec.cooldown;
-    const angle = directional ? hero.facing : Math.atan2(target.y - hero.y, target.x - hero.x);
-    if (weapon === primary) {
-      hero.attackAngle = angle;
-      hero.angle = angle;
-      hero.attack = 0.29;
-      hero.pending = true;
-    } else {
-      strike(weapon, angle);
+  if (combo) {
+    while (hero.comboStage <= 2 && progress >= spritePoses.attackProgress[hero.comboStage + 2]) {
+      comboHit(hero.activeWeapon, hero.attackAngle, hero.comboStage++);
     }
   }
+  const { target, distance } = nearestEnemy();
+  let chosen = null;
+  let chosenAngle = 0;
+  for (const weapon of hero.weapons) {
+    weapon.timer -= dt;
+    if (hero.attack > 0 || weapon.timer > 0) continue;
+    if (chosen && chosen.timer <= weapon.timer) continue;
+    const spec = weapons[weapon.id];
+    const range = worldRange(weapon.id, weaponStats(weapon.id, weapon.level));
+    const directional = spec.kind === "combo" || spec.kind === "slash";
+    if (directional && !enemies.some(enemy => enemy.hp > 0 &&
+      (inSweep(enemy, hero.facing, range, spec.halfArc) ||
+       (spec.kind === "combo" && inSweep(enemy, hero.facing, thrustRange(range), Math.PI / 9))))) continue;
+    if (!directional && (!target || distance > range)) continue;
+    chosen = weapon;
+    chosenAngle = directional ? hero.facing : Math.atan2(target.y - hero.y, target.x - hero.x);
+  }
+  if (chosen) {
+    chosen.timer = weapons[chosen.id].cooldown;
+    hero.activeWeapon = { id: chosen.id, level: chosen.level };
+    hero.attackDuration = chosen.id === "fan" ? 0.58 : chosen === hero.weapons[0] ? 0.29 : 0.20;
+    hero.comboStage = 1;
+    hero.attack = hero.attackDuration;
+    hero.angle = hero.attackAngle = chosenAngle;
+    hero.pending = true;
+  }
+  updateBlink(dt);
   const wave = waveStats(elapsed);
   if (!gateBoss && elapsed >= 180) spawnGateBoss();
   if (!gateBoss && !stopped && elapsed >= nextBoss && !enemies.some(enemy => enemy.boss && enemy.hp > 0)) {
@@ -767,10 +947,11 @@ function update(dt) {
         k.dy = dy / distance;
       }
     }
-    k.x += k.dx * k.speed * dt;
-    k.y += k.dy * k.speed * dt;
-    k.life -= dt;
-    if (k.life <= 0) continue;
+    const travel = Math.min(k.remaining, k.speed * dt);
+    k.x += k.dx * travel;
+    k.y += k.dy * travel;
+    k.remaining -= travel;
+    k.life = k.remaining / k.speed;
     for (const enemy of enemies) {
       if (enemy.hp <= 0 || k.hit.has(enemy) || Math.hypot(enemy.x - k.x, enemy.y - k.y) >= (enemy.gateBoss ? 22 : enemy.boss ? 15 : 9)) continue;
       k.hit.add(enemy);
@@ -867,6 +1048,17 @@ function update(dt) {
   updateTimeStopLabel();
 }
 
+let dialogueIndex = 0;
+
+function showDialogueLine() {
+  const fighter = fighters[hero.character];
+  const [expression, line] = fighter.intro[dialogueIndex];
+  ui.talkPortrait.src = `assets/${hero.character}-talk-${expression}.webp`;
+  ui.headline.textContent = fighter.name;
+  ui.description.textContent = line;
+  ui.action.textContent = dialogueIndex + 1 === fighter.intro.length ? "開始戰鬥" : "下一句";
+}
+
 function setMode(next) {
   mode = next;
   ui.overlay.hidden = next === "play";
@@ -879,6 +1071,8 @@ function setMode(next) {
   ui.codex.hidden = next !== "ready";
   ui.action.hidden = !["paused", "over", "codex", "victory", "intro"].includes(next);
   ui.overlay.classList.toggle("intro", next === "intro");
+  canvas.classList.toggle("cutIn", next === "intro");
+  ui.talkPortrait.hidden = next !== "intro";
   ui.timeStop.hidden = next === "ready" || next === "codex" || hero.character !== "sakuya";
   updateTimeStopLabel();
   ui.pause.textContent = next === "paused" ? "繼續" : "暫停";
@@ -894,19 +1088,11 @@ function setMode(next) {
   }
   if (next === "ready") {
     ui.headline.textContent = "選擇角色";
-    ui.description.textContent = "在紅魔館門前守到三分鐘，擊退門番。";
+    ui.description.textContent = "在紅魔館門前守到三分鐘，擊退門番。持續移動可加速，搖桿輕推可慢走。";
   }
   if (next === "intro") {
-    const fighter = fighters[hero.character];
-    const portrait = document.createElement("img");
-    portrait.className = "introPortrait";
-    portrait.src = `assets/${hero.character}-blink.webp`;
-    portrait.alt = "";
-    const dialogue = document.createElement("span");
-    dialogue.textContent = fighter.intro;
-    ui.headline.textContent = fighter.name;
-    ui.description.replaceChildren(portrait, dialogue);
-    ui.action.textContent = "開始戰鬥";
+    dialogueIndex = 0;
+    showDialogueLine();
   }
   if (next === "codex") {
     ui.hud.hidden = true;
@@ -977,7 +1163,14 @@ function showWeaponDetails(weapon) {
 }
 
 ui.action.addEventListener("click", () => {
-  if (mode === "intro") rememberWeapon(hero.weapons[0]);
+  if (mode === "intro") {
+    if (dialogueIndex + 1 < fighters[hero.character].intro.length) {
+      dialogueIndex++;
+      showDialogueLine();
+      return;
+    }
+    rememberWeapon(hero.weapons[0]);
+  }
   setMode(mode === "paused" || mode === "intro" ? "play" : "ready");
   ui.action.blur();
 });
