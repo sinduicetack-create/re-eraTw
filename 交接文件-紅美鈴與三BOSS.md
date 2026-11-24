@@ -237,3 +237,66 @@ python -m http.server 8000 --directory dist
 - 美鈴選角立繪使用 era-touhou 的手繪全年齡立繪，HUD 頭像是由同一張縮成像素風；風格和咲夜、天子的選角圖可能略有差異。
 - 尚未在 iPad、iPhone 實機測試觸控下的大招按鈕與 BOSS 戰。
 - Headless 擷圖時曾出現一次 runner 讀取 null 的錯誤，之後重跑無法重現，已在 runner 加防護。
+
+## 9. 關卡系統與第二關「清晨的竹林兔子大發生」（2026-11-24）
+
+### 9.1 關卡資料（之後六關 + Extra 照這個格式加）
+
+`dist/game.js` 最前段的 `stages` 陣列，一個物件就是一關：
+
+| 欄位 | 說明 |
+|---|---|
+| `id` / `name` / `title` | `mansion` 第一關「拂曉的紅魔館」、`bamboo` 第二關「清晨的竹林兔子大發生」 |
+| `map` | 地圖鍵：`mansion` 走原本的拂曉紅魔館（`bakeMansionGround` 等），`bamboo` 走竹林（`bakeBambooGround`、`bambooScenery`、`drawBambooLight`） |
+| `bgm` | 道中 BGM 鍵，對應 `audio-manager.js` 的 `TRACKS` |
+| `firstAt` / `gap` | 第一隻 BOSS 在「本關時鐘」幾秒出現、打倒中 BOSS 後隔幾秒出下一隻。本關時鐘 = `elapsed - stageStart` |
+| `bosses` | `{ default: [中BOSS, BOSS], <角色>: [...] }`，依操作角色挑；沒寫就用 `default` |
+| `talks` | `talks[角色][BOSS]` 是登場對話。沒寫的組合就直接開打 |
+
+主要函式：`currentStage()`、`stageBosses()`（取代舊的 `bossRoutes` 查表）、`stageTalk(kit)`、`enterStage(i)`（清場、主角回 5 血、放關卡標題）、`canAdvanceStage()`、`goNextStage()`。第一關資料完全沿用舊路線（`bossRoutes`、`bossTalks`），行為不變。
+
+流程：第一關兩隻 BOSS 打完 → 勝利畫面多一顆「前往第二關」按鈕；也可以選繼續（無限模式），無限模式中右上目標列出現「▶ 第二關」，或按 `N` 鍵，隨時前往下一關（BOSS 戰中不能切）。第二關打完同樣接無限模式；最後一關時按鈕自動隱藏。
+
+縱向射擊等其他玩法之後可以在 `stages` 加 `kind` 欄位分流，現在還沒做。
+
+### 9.2 第二關內容
+
+- **地圖**：日出竹林。烘焙地面（`bambooZone`：土地、小徑、邊緣、空地、密林），竹叢（4 血）、竹筍（1 擊）、石頭、高竹、蕨類；`drawBambooLight` 只用 Canvas2D：晨光底色、樹葉間的光斑、斜射光束、地面霧氣、飄落竹葉、暗角。
+- **小怪**：發狂兔子（`makeRabbit`、`hopGait`、`drawRabbit`），沿用殭屍 AI，一蹦一停、速度約 1.25 倍，咬人有愛心與 `bite` 音效。
+- **中 BOSS 因幡帝**（`tewi`，HP 110）：新像素角色，美鈴同流程（`stage2/build-tewi.py` + `stage2/draw-tewi-head.py`，42×43 手繪臉投影到頭部體積）。粉色及膝洋裝、紅邊、紅蘿蔔項鍊、白色垂耳、赤腳；小孩外型，全部動作非性化。招式：紅蘿蔔飛刀（carrot）、兔符「因幡の素兎」召喚一群兔子衝鋒（summon）、跳躍落地衝擊（hop）、「エンシェントデューパー」大型「兎詐」字彈（duper）、受身（hurt）。
+- **BOSS 鈴仙**（`reisen`，HP 175）：直接用 Codex 做好的鈴仙圖集，沒有改圖，只另外切出對話近景 `reisen-talk-B.png`。招式：月兔彈（lunar）、相位閃身（phase）、狂符「幻視調律」（tuning，彈幕會隱形再現形）、散符「真実の月」（moon）、波符「赤眼催眠」（shaker，同心環狀波）。
+- **劇情**：Joy 的對話原文照抄在 `stages[1].talks.tenshi`，天子第二句的「（一劍砍飛了一群白兔）」會真的演出：對話中先擺 7 隻白兔（`prepareCine`），播到那句時揮劍、兔子被砍飛（`cineCue`、`updateCine`）。
+- **BGM**（自行編寫的 MIDI，GeneralUser GS 合成，方法同 `audio-src/`）：竹林道中 `usa_banner.ogg`（原曲「お宇佐さまの素い幡」）、因幡帝戰 `usa_banner_battle.ogg`（同曲戰鬥編曲）、鈴仙戰 `invisible_moon.ogg`（原曲「狂気の瞳 ～ Invisible Full Moon」）。旋律是憑印象重寫的近似版，不是採譜。
+- **音效**（Kenney CC0）：`squeak`、`bite`、`hop`、`lunatic`，對應見 `ATTRIBUTION.md`。
+- 非天子角色進第二關也能玩，但沒有對話；鈴仙自己當主角時，第二關 BOSS 改成帝 → 天子。
+
+### 9.3 檔案與重建
+
+| 檔案 | 用途 |
+|---|---|
+| `stage2/stage2-block.js` | 關卡系統＋第二關全部程式（插在 `let dialogue = null;` 後面） |
+| `stage2/apply_stage2.py` | 套用腳本：35 個 game.js 精確補丁＋index.html／style.css／audio-manager.js／sfx.js／boss.html；會檢查 `dist/game.js.lock`、自己持鎖、檔案在套用中被改就中止、保留 CRLF、備份 `.bak_20261124_stage2`、已套用過就拒絕再跑 |
+| `stage2/build-tewi.py`、`stage2/draw-tewi-head.py` | 因幡帝圖集（`dist/assets/tewi-*`）、頭像、對話近景、`tewi-poses.js`、`character-sprites/tewi-preview.gif`，另產生 `reisen-talk-B.png` |
+| `audio-src/compose_bgm_stage2.py`、`audio-src/render_bgm_stage2.py` | 第二關三首 BGM 的 MIDI 與 OGG |
+| `test-stage2.cjs` | 第二關測試 |
+
+```powershell
+python stage2\build-tewi.py          # 重建因幡帝（約 30 秒）
+cd audio-src; python compose_bgm_stage2.py; python render_bgm_stage2.py; cd ..
+node test-stage2.cjs                 # 加上原本的 phase2/phase3/bgm/sfx/meiling-boss/weapon-poses 與 test-sprite-stacks.py
+```
+
+### 9.4 試玩網址
+
+- `index.html?route=tenshi&stage=2`：直接從第二關開頭（當作第一關已打完：等級 8、拿到獎勵武器、武器 5 級；有 `&lv=` 時以它為準）
+- `index.html?route=tenshi&stage=2&boss=1`：約 4 秒後因幡帝登場（含對話與砍兔演出）
+- `index.html?route=tenshi&stage=2&boss=2`：約 4 秒後鈴仙登場
+- 加 `&notalk` 略過對話；`boss.html` 也多了一列第二關連結
+- 遊戲中：勝利畫面「前往第二關」、無限模式的「▶ 第二關」或 `N` 鍵
+
+### 9.5 未解決
+
+- 第二關平衡（兔子密度、帝／鈴仙血量與彈幕密度）只做過自動測試和無操作截圖，還沒實際手玩調整。
+- 鈴仙沒有翻白眼受身圖，受身時沿用一般受擊動作。
+- 三首新 BGM 的旋律是憑印象編寫，和原曲相似度有限。
+- 非天子角色在第二關沒有對話；鈴仙主角第二關打的是天子。

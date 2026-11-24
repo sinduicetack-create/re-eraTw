@@ -34,3 +34,5 @@ canvas.cutIn { transform-origin: 50% 46%; animation: dialogueCamera .38s ease-ou
 /* 第二階段：美鈴選角立繪 */
 .portrait.meiling{background-image:url(assets/meiling-attack.png)}.portrait.blink.meiling{background-image:url(assets/meiling-select-blink.webp)}
 .portrait.blink.reisen{background-image:url(assets/reisen-select-blink.webp);image-rendering:pixelated}
+/* 第二關：前往下一關的按鈕 */
+#stageGo{pointer-events:auto;touch-action:manipulation;padding:.25em .6em;font-size:.75rem;color:#eaffdf;background:#2f5a3a;border-color:#8fcf92}#nextStage{background:#2f5a3a;color:#eaffdf;border-color:#8fcf92}

@@ -18,7 +18,11 @@
     hurt: { files: ["hurt.ogg"], throttle: 0.2, detune: 0.06, volume: 0.85, voices: 2 },
     ult: { files: ["ult.ogg"], throttle: 0.5, detune: 0.03, volume: 0.8, voices: 1 },
     explode: { files: ["explode.ogg"], throttle: 0.12, detune: 0.08, volume: 0.75, voices: 3 },
-    stone: { files: ["stone.ogg"], throttle: 0.1, detune: 0.08, volume: 0.8, voices: 3 }
+    stone: { files: ["stone.ogg"], throttle: 0.1, detune: 0.08, volume: 0.8, voices: 3 },
+    squeak: { files: ["squeak.ogg"], throttle: 0.12, detune: 0.18, volume: 0.45, voices: 3 },
+    bite: { files: ["bite.ogg"], throttle: 0.08, detune: 0.15, volume: 0.6, voices: 3 },
+    hop: { files: ["hop.ogg"], throttle: 0.2, detune: 0.08, volume: 0.6, voices: 2 },
+    lunatic: { files: ["lunatic.ogg"], throttle: 0.15, detune: 0.06, volume: 0.5, voices: 2 }
   };
 
   let ctx = null, master = null, sfxGain = null, bgmGain = null;

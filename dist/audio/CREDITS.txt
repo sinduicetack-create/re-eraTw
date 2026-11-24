@@ -19,6 +19,12 @@ BGM 皆為本專案自行編寫的 MIDI 編曲，再以免費 SoundFont 重新�
   原曲：「メイドと血の懐中時計」　用途：十六夜咲夜 BOSS
 - septette.ogg
   原曲：「亡き王女の為のセプテット」　用途：比那名居天子 BOSS
+- usa_banner.ogg
+  原曲：「お宇佐さまの素い幡」　用途：第二關竹林地圖
+- usa_banner_battle.ogg
+  同上原曲的戰鬥編曲（較快、打擊較重）　用途：因幡帝 BOSS
+- invisible_moon.ogg
+  原曲：「狂気の瞳 ～ Invisible Full Moon」　用途：鈴仙・優曇華院・因幡 BOSS
 
 音色庫：
 GeneralUser GS 2.x by S. Christian Collins

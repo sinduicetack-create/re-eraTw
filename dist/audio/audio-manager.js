@@ -8,6 +8,9 @@ const FoglineAudio = (() => {
     meiling: "chinese_tea_battle.ogg",
     sakuya: "pocket_watch.ogg",
     tenshi: "septette.ogg",
+    bamboo: "usa_banner.ogg",
+    tewi: "usa_banner_battle.ogg",
+    reisen: "invisible_moon.ogg",
   };
   const STORE_VOL = "fogline-bgm-vol";
   const STORE_MUTE = "fogline-bgm-mute";
@@ -162,6 +165,7 @@ const FoglineAudio = (() => {
 
   function syncForMode(mode, info) {
     const kit = info && info.kit;
+    const mapId = info && info.map && TRACKS[info.map] ? info.map : "map";
     if (mode === "paused") {
       pauseBgm();
       return;
@@ -175,10 +179,10 @@ const FoglineAudio = (() => {
       return;
     }
     if (mode === "victory") {
-      playBgm("map", { fade: 1400 });
+      playBgm(mapId, { fade: 1400 });
       return;
     }
-    const id = kit && TRACKS[kit] ? kit : "map";
+    const id = kit && TRACKS[kit] ? kit : mapId;
     playBgm(id, { fade: mode === "intro" ? 500 : 800 });
     if (mode === "play" || mode === "intro" || mode === "upgrade") resumeBgm();
   }

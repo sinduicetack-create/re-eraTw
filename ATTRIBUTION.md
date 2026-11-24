@@ -48,3 +48,12 @@ https://x.com/ai_suxiaole/status/2124794561725858060
 | stone.ogg | impactWood_heavy_000.ogg | Impact Sounds | 要石落地 |
 
 音效管理器：`dist/audio/sfx.js`（Web Audio、物件池、音量、靜音、單音節流、輕微隨機音高），會掛到既有的 `FoglineAudio`（`dist/audio/audio-manager.js`）上，不覆蓋對方的 `playBgm`／`stopBgm`。若該檔不存在，sfx.js 會自行提供 `playBgm`／`stopBgm` 後備。畫面上「音效 開／關」只關動作音效；`M` 與「音樂」按鈕仍由 BGM 管理器使用。
+
+## 第二關新增音效（2026-11-24）
+
+| 遊戲內檔名 | 原始檔名 | 素材包 | 掛到何處 |
+|---|---|---|---|
+| squeak.ogg | highUp.ogg | Digital Audio | 兔子被召喚、被砍飛、被打倒時的叫聲 |
+| bite.ogg | impactSoft_medium_001.ogg | Impact Sounds | 發狂兔子咬人 |
+| hop.ogg | phaseJump1.ogg | Digital Audio | 因幡帝跳躍落地 |
+| lunatic.ogg | phaserDown2.ogg | Digital Audio | 鈴仙相位閃身、狂符「幻視調律」、波符「赤眼催眠」 |
