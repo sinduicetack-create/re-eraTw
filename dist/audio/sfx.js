@@ -70,6 +70,7 @@
       bgmGain.connect(master);
       master.connect(ctx.destination);
       applyGain();
+      ctx.onstatechange = () => { if (ctx.state !== "running") listen(); };
     }
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
@@ -81,6 +82,26 @@
     return [...names];
   }
 
+  // Ogg 解不開（較舊的 iPhone／iPad Safari）就改抓同名 .m4a（AAC），之後全部直接用 .m4a。
+  let useM4a = false;
+  async function decodeOne(name) {
+    const res = await fetch(BASE + name);
+    if (!res.ok) throw new Error("sfx missing: " + name);
+    const data = await res.arrayBuffer();
+    return ctx.decodeAudioData(data.slice(0));
+  }
+  async function decodeFile(file) {
+    const m4a = file.replace(/\.ogg$/, ".m4a");
+    if (useM4a) return decodeOne(m4a);
+    try {
+      return await decodeOne(file);
+    } catch (err) {
+      if (m4a === file) throw err;
+      useM4a = true;
+      return decodeOne(m4a);
+    }
+  }
+
   function load() {
     if (loadPromise) return loadPromise;
     if (!ensure()) {
@@ -89,10 +110,7 @@
     }
     loadPromise = Promise.all(allFiles().map(async file => {
       if (buffers[file]) return;
-      const res = await fetch(BASE + file);
-      if (!res.ok) throw new Error("sfx missing: " + file);
-      const data = await res.arrayBuffer();
-      buffers[file] = await ctx.decodeAudioData(data.slice(0));
+      buffers[file] = await decodeFile(file);
     })).then(() => true).catch(err => {
       console.warn("FoglineAudio sfx load failed", err);
       loadPromise = null;
@@ -212,12 +230,27 @@
     }
   }
 
-  function onFirstGesture() { unlock(); }
+  // iOS Safari 只在 touchend／click 中允許 AudioContext 開始出聲（pointerdown、touchstart 不算），
+  // 也可能在來電或切換 App 後變成 suspended／interrupted，所以一直監聽到真的 running 為止，之後再暫停時也會重新接上。
+  const GESTURES = ["touchend", "click", "pointerup", "keydown"];
+  let listening = false;
+  function onGesture() {
+    unlock();
+    if (ctx && ctx.state === "running") stopListening();
+  }
+  function listen() {
+    if (listening || typeof window === "undefined") return;
+    listening = true;
+    for (const type of GESTURES) window.addEventListener(type, onGesture, true);
+  }
+  function stopListening() {
+    if (!listening) return;
+    listening = false;
+    for (const type of GESTURES) window.removeEventListener(type, onGesture, true);
+  }
 
   if (typeof window !== "undefined") {
-    for (const type of ["pointerdown", "keydown", "touchstart"]) {
-      window.addEventListener(type, onFirstGesture, { once: true, capture: true });
-    }
+    listen();
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindUi);
     else bindUi();
     load();
