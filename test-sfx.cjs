@@ -93,6 +93,7 @@ class FakeSource {
 
 class FakeAudioContext {
   constructor() {
+    FakeAudioContext.latest = this;
     this.state = "running";
     this.currentTime = 10;
     this.destination = {};
@@ -113,7 +114,7 @@ class FakeAudio {
   load() {}
 }
 
-const local = { "fogline-sfx-mute": "0", "fogline-sfx-vol": "0.75" };
+const local = {};
 
 function loadAudio() {
   const context = {
@@ -145,6 +146,14 @@ function loadAudio() {
 (async () => {
   const audioBox = loadAudio();
   const api = audioBox.FoglineAudio || audioBox.window.FoglineAudio || audioBox.globalThis.FoglineAudio;
+  assert.equal(api.getSfxVolume(), 0.75, "first visit must have audible gain");
+  api.setSfxVolume(0);
+  const migrated = loadAudio().FoglineAudio;
+  assert.equal(migrated.getSfxVolume(), 0);
+  migrated.toggleSfxMute();
+  assert.equal(migrated.getSfxVolume(), 0.75, "one click restores a saved zero volume");
+  assert.equal(migrated.isSfxMuted(), false);
+  api.setSfxVolume(0.75);
   assert.equal(typeof api.play, "function");
   assert.equal(typeof api.playBgm, "function");
   assert.equal(typeof api.stopBgm, "function");
@@ -154,6 +163,12 @@ function loadAudio() {
   assert.equal(typeof api.unlockSfx, "function");
   await api.loadSfx();
   api.unlockSfx();
+  for (const state of ["suspended", "interrupted"]) {
+    FakeAudioContext.latest.state = state;
+    assert.equal(api.play("hurt"), false);
+    api.unlockSfx();
+    assert.equal(FakeAudioContext.latest.state, "running");
+  }
   assert.equal(api.play("slash"), true);
   assert(api.sounds.slash.files.includes("slash.ogg"));
 
@@ -165,6 +180,7 @@ function loadAudio() {
   api.stopBgm();
   assert.equal(api.playBgm("audio/bgm/test.ogg"), true);
   assert.equal(api.toggleSfxMute(), true);
+  assert.equal(api.play("hurt"), false, "muted effects must not queue voices");
   assert.equal(api.isSfxMuted(), true);
   assert.equal(local["fogline-sfx-mute"], "1");
   assert.equal(api.toggleSfxMute(), false);

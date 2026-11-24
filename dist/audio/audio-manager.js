@@ -48,7 +48,7 @@ const FoglineAudio = (() => {
   let currentId = null;   // 目前應該播放的曲目（null = 停止）
   let loadedId = null;    // el 目前載入的曲目
   let wantPlaying = false; // 依遊戲狀態是否該出聲（暫停、結束時為 false）
-  let unlocked = false;   // 是否已在使用者點擊中成功播放過
+  let attemptId = 0;
   let fadeTimer = 0;
 
   function player() {
@@ -58,6 +58,7 @@ const FoglineAudio = (() => {
       el.preload = "auto";
       el.setAttribute?.("playsinline", "");
       el.volume = volume;
+      el.addEventListener?.("pause", () => { if (audible() && el.paused) attachUnlock(); });
       // 宣稱支援 Ogg 但實際解不開時，換成 .m4a 再試一次。
       el.addEventListener?.("error", () => {
         if (ext !== "ogg" || !loadedId) return;
@@ -94,7 +95,7 @@ const FoglineAudio = (() => {
   }
 
   function audible() {
-    return Boolean(currentId) && wantPlaying && !muted;
+    return Boolean(currentId) && wantPlaying && !muted && !document.hidden;
   }
 
   // 依目前狀態播放或暫停。fromGesture=true 表示正在使用者點擊的處理函式中。
@@ -102,6 +103,7 @@ const FoglineAudio = (() => {
     const audio = player();
     audio.muted = muted;
     if (!audible()) {
+      attemptId++;
       clearFade();
       if (!audio.paused) audio.pause();
       return;
@@ -129,15 +131,14 @@ const FoglineAudio = (() => {
 
   function start(fade) {
     const audio = player();
+    const id = ++attemptId;
     const attempt = audio.play();
     if (attempt && typeof attempt.then === "function") {
       attempt.then(() => {
-        unlocked = true;
-        detachUnlock();
+        if (id === attemptId && !audio.paused) detachUnlock();
       }).catch(() => {
         // 還沒有使用者點擊；等下一次 touchend／click 再試。
-        unlocked = false;
-        attachUnlock();
+        if (id === attemptId) attachUnlock();
       });
     }
     if (fade) fadeTo(volume, fade);
@@ -149,21 +150,6 @@ const FoglineAudio = (() => {
   let unlockAttached = false;
   function onGesture() {
     if (audible()) apply(0, true);
-    else if (!unlocked) {
-      // 靜音中或暫停中也先替 <audio> 解鎖，之後開聲音才不會被擋。
-      const audio = player();
-      if (!audio.src && currentId) { audio.src = srcFor(currentId); loadedId = currentId; }
-      if (audio.src) {
-        audio.muted = true;
-        const attempt = audio.play();
-        if (attempt && attempt.then) attempt.then(() => {
-          unlocked = true;
-          if (!audible()) audio.pause();
-          audio.muted = muted;
-          detachUnlock();
-        }).catch(() => {});
-      }
-    }
   }
   function attachUnlock() {
     if (unlockAttached || typeof window === "undefined") return;
@@ -190,7 +176,7 @@ const FoglineAudio = (() => {
     currentId = null;
     wantPlaying = false;
     const audio = player();
-    if (audio.paused) return;
+    if (audio.paused) { clearFade(); return; }
     if (!fade) {
       clearFade();
       audio.pause();
@@ -212,12 +198,17 @@ const FoglineAudio = (() => {
   function setBgmVolume(value) {
     volume = Math.max(0, Math.min(1, Number(value) || 0));
     store(STORE_VOL, String(volume));
+    if (volume === 0) return setBgmMuted(true);
     if (el && !el.paused && !fadeTimer) { try { el.volume = volume; } catch {} }
     refreshMuteButton();
   }
 
   function setBgmMuted(next) {
     muted = Boolean(next);
+    if (!muted && volume === 0) {
+      volume = DEFAULT_VOLUME;
+      store(STORE_VOL, String(volume));
+    }
     store(STORE_MUTE, muted ? "1" : "0");
     apply(0, true); // 由按鈕／M 鍵呼叫，處於使用者點擊中
     refreshMuteButton();
@@ -272,6 +263,9 @@ const FoglineAudio = (() => {
   }
 
   if (typeof document !== "undefined") {
+    const restore = () => { if (currentId || el) apply(0, false); };
+    document.addEventListener("visibilitychange", restore);
+    window.addEventListener("pageshow", restore);
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindButton);
     else bindButton();
   }

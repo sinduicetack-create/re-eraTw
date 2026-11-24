@@ -27,20 +27,31 @@
 
   let ctx = null, master = null, sfxGain = null, bgmGain = null;
   let bgmEl = null, bgmNode = null, bgmUrl = null;
-  let muted = false, volume = 0.75, loadPromise = null;
+  const DEFAULT_VOLUME = 0.75;
+  let muted = false, volume = DEFAULT_VOLUME, loadPromise = null;
   const buffers = {};
   const lastAt = {};
   const voices = {};
+  // Local file previews cannot fetch buffers. Some WebKit ports only expose HTML audio.
+  const useMediaEffects = !(window.AudioContext || window.webkitAudioContext) || window.location?.protocol === "file:";
+  const mediaVoices = [];
+  let nextVoice = 0;
 
   try { muted = localStorage.getItem(STORE_MUTE) === "1"; } catch {}
   try {
-    const saved = Number(localStorage.getItem(STORE_VOL));
-    if (Number.isFinite(saved) && saved >= 0 && saved <= 1) volume = saved;
+    const raw = localStorage.getItem(STORE_VOL);
+    const saved = Number(raw);
+    if (raw !== null && raw !== "" && Number.isFinite(saved) && saved >= 0 && saved <= 1) volume = saved;
   } catch {}
 
   function now() { return ctx ? ctx.currentTime : performance.now() / 1000; }
 
   function applyGain() {
+    for (const slot of mediaVoices) {
+      if (slot.priming) continue;
+      slot.audio.muted = muted || volume === 0;
+      slot.audio.volume = volume * slot.level;
+    }
     if (!master) return;
     master.gain.value = muted ? 0 : volume;
   }
@@ -48,9 +59,10 @@
   function syncMuteUi() {
     const button = document.getElementById?.("sfxMute");
     if (!button) return;
-    button.setAttribute("aria-pressed", String(muted));
-    button.textContent = muted || volume <= 0 ? "音效 關" : "音效 開";
-    button.title = muted ? "開啟音效" : "關閉音效";
+    const off = muted || volume === 0;
+    button.setAttribute("aria-pressed", String(off));
+    button.textContent = off ? "音效 關" : "音效 開";
+    button.title = off ? "開啟音效" : "關閉音效";
   }
 
   function remember() {
@@ -62,6 +74,8 @@
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
+      // Keep effects on the media playback route even when BGM is switched off.
+      try { if (window.navigator?.audioSession) window.navigator.audioSession.type = "playback"; } catch {}
       ctx = new AC();
       master = ctx.createGain();
       sfxGain = ctx.createGain();
@@ -70,9 +84,8 @@
       bgmGain.connect(master);
       master.connect(ctx.destination);
       applyGain();
-      ctx.onstatechange = () => { if (ctx.state !== "running") listen(); };
+      ctx.onstatechange = () => { if (ctx.state === "running") stopListening(); else listen(); };
     }
-    if (ctx.state === "suspended") ctx.resume();
     return ctx;
   }
 
@@ -83,7 +96,8 @@
   }
 
   // Ogg 解不開（較舊的 iPhone／iPad Safari）就改抓同名 .m4a（AAC），之後全部直接用 .m4a。
-  let useM4a = false;
+  const probe = new Audio();
+  const preferM4a = probe.canPlayType && !probe.canPlayType('audio/ogg; codecs="vorbis"');
   async function decodeOne(name) {
     const res = await fetch(BASE + name);
     if (!res.ok) throw new Error("sfx missing: " + name);
@@ -92,17 +106,16 @@
   }
   async function decodeFile(file) {
     const m4a = file.replace(/\.ogg$/, ".m4a");
-    if (useM4a) return decodeOne(m4a);
+    const [first, fallback] = preferM4a ? [m4a, file] : [file, m4a];
     try {
-      return await decodeOne(file);
-    } catch (err) {
-      if (m4a === file) throw err;
-      useM4a = true;
-      return decodeOne(m4a);
+      return await decodeOne(first);
+    } catch {
+      return decodeOne(fallback);
     }
   }
 
   function load() {
+    if (useMediaEffects) return Promise.resolve(true);
     if (loadPromise) return loadPromise;
     if (!ensure()) {
       loadPromise = Promise.resolve(false);
@@ -124,15 +137,55 @@
     entry.ended = true;
   }
 
+  function primeMedia() {
+    while (mediaVoices.length < 4) {
+      const audio = new Audio();
+      audio.preload = "auto";
+      mediaVoices.push({ audio, ready: false, priming: false, level: 1 });
+    }
+    for (const slot of mediaVoices) {
+      if (slot.ready || slot.priming) continue;
+      const audio = slot.audio;
+      slot.priming = true;
+      audio.muted = true;
+      audio.src = BASE + (preferM4a ? "hit.m4a" : "hit.ogg");
+      audio.play().then(() => {
+        if (slot.priming) audio.pause();
+        slot.ready = true;
+      }).catch(() => {}).finally(() => { slot.priming = false; });
+    }
+  }
+
+  function playMedia(file, level, rate) {
+    const slot = mediaVoices.find(v => v.ready && (v.audio.paused || v.audio.ended)) ||
+      mediaVoices[nextVoice++ % mediaVoices.length];
+    if (!slot) return false;
+    const audio = slot.audio;
+    slot.priming = false;
+    slot.level = level;
+    audio.src = BASE + (preferM4a ? file.replace(/\.ogg$/, ".m4a") : file);
+    audio.volume = volume * level;
+    audio.muted = false;
+    audio.playbackRate = rate;
+    audio.play().then(() => { slot.ready = true; }).catch(err => {
+      if (err.name === "NotAllowedError") { slot.ready = false; listen(); }
+    });
+    return true;
+  }
+
   function play(name, opts = {}) {
     const def = SOUNDS[name];
-    if (!def) return false;
+    if (!def || muted || volume === 0 || document.hidden) return false;
+    if (useMediaEffects ? !mediaVoices.length : ctx?.state !== "running") return false;
     const t = now();
     const throttle = opts.throttle ?? def.throttle;
     if (t - (lastAt[name] || -99) < throttle) return false;
     lastAt[name] = t;
-    if (!ensure()) return false;
     const file = def.files[Math.floor(Math.random() * def.files.length)];
+    const detune = opts.detune ?? def.detune ?? 0;
+    const rate = Math.max(0.5, Math.min(2, (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * detune)));
+    const level = Math.max(0, Math.min(1, opts.volume ?? def.volume ?? 1));
+    if (useMediaEffects) return playMedia(file, level, rate);
     const buf = buffers[file];
     if (!buf) { load(); return false; }
     const list = voices[name] || (voices[name] = []);
@@ -142,11 +195,9 @@
     voices[name] = list.filter(v => !v.ended);
     const source = ctx.createBufferSource();
     source.buffer = buf;
-    const detune = opts.detune ?? def.detune ?? 0;
-    const rate = (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * detune);
-    source.playbackRate.value = Math.max(0.5, Math.min(2, rate));
+    source.playbackRate.value = rate;
     const gain = ctx.createGain();
-    gain.gain.value = opts.volume ?? def.volume ?? 1;
+    gain.gain.value = level;
     source.connect(gain).connect(sfxGain);
     const entry = { source, ended: false };
     source.onended = () => { entry.ended = true; };
@@ -196,13 +247,14 @@
 
   function setSfxMuted(next) {
     muted = Boolean(next);
+    if (!muted && volume === 0) volume = DEFAULT_VOLUME;
     applyGain();
     remember();
     syncMuteUi();
     return muted;
   }
 
-  function toggleSfxMute() { return setSfxMuted(!muted); }
+  function toggleSfxMute() { return setSfxMuted(!(muted || volume === 0)); }
 
   function setSfxVolume(next) {
     volume = Math.max(0, Math.min(1, Number(next) || 0));
@@ -213,7 +265,12 @@
   }
 
   function unlock() {
-    ensure();
+    if (muted || volume === 0 || document.hidden) return;
+    if (useMediaEffects) { primeMedia(); return; }
+    if (!ensure()) return;
+    if (ctx.state === "suspended" || ctx.state === "interrupted") {
+      ctx.resume().catch(listen);
+    }
     load();
   }
 
@@ -224,8 +281,8 @@
       button.dataset.bound = "1";
       button.addEventListener("click", event => {
         event.preventDefault();
-        unlock();
         toggleSfxMute();
+        unlock();
       });
     }
   }
@@ -236,7 +293,7 @@
   let listening = false;
   function onGesture() {
     unlock();
-    if (ctx && ctx.state === "running") stopListening();
+    if (ctx?.state === "running" || (mediaVoices.length && mediaVoices.every(v => v.ready))) stopListening();
   }
   function listen() {
     if (listening || typeof window === "undefined") return;
@@ -251,9 +308,16 @@
 
   if (typeof window !== "undefined") {
     listen();
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) for (const slot of mediaVoices) slot.audio.pause();
+      if (!ctx) return;
+      if (document.hidden) {
+        for (const list of Object.values(voices)) for (const voice of list) if (!voice.ended) stopVoice(voice);
+      } else unlock();
+    });
+    window.addEventListener("pageshow", () => { if (ctx) unlock(); });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindUi);
     else bindUi();
-    load();
   }
 
   const sfxApi = {
