@@ -1,0 +1,33 @@
+霧夜守線 BGM 來源說明
+====================
+
+本遊戲是東方Project的二次創作，請參閱上海アリス幻樂団公式ガイドライン：
+https://touhou-project.news/guideline/
+
+BGM 皆為本專案自行編寫的 MIDI 編曲，再以免費 SoundFont 重新混音匯出。
+沒有使用東方紅魔鄉原作遊戲裡的音源、也沒有直接套用他人公開的 MIDI 轉錄檔。
+
+原曲作曲：ZUN／上海アリス幻樂団
+編曲：霧夜守線（fogline-survivor，2026）
+
+曲目對應：
+- chinese_tea.ogg
+  原曲：「上海紅茶館 ～ Chinese Tea」　用途：紅魔館門前地圖／選角
+- chinese_tea_battle.ogg
+  同上原曲的戰鬥編曲（稍快、打擊較重）　用途：紅美鈴 BOSS
+- pocket_watch.ogg
+  原曲：「メイドと血の懐中時計」　用途：十六夜咲夜 BOSS
+- septette.ogg
+  原曲：「亡き王女の為のセプテット」　用途：比那名居天子 BOSS
+
+音色庫：
+GeneralUser GS 2.x by S. Christian Collins
+授權：GeneralUser GS License v2.0（可於自己的音樂創作與軟體專案中使用，需保留授權檔）
+https://github.com/mrbumpy409/GeneralUser-GS
+https://www.schristiancollins.com/
+
+合成／編碼工具（僅用於製作，未隨遊戲發佈）：
+- FluidSynth v2.6.3（GNU LGPL）
+- FFmpeg LGPL build（libvorbis OGG）
+
+MIDI 原始檔與製作腳本在專案的 audio-src/ 目錄。

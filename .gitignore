@@ -5,3 +5,14 @@ __pycache__/
 *.pyc
 # 本機工具設定
 .openai/
+
+# BGM build intermediates (keep scripts and midi)
+audio-src/tools/
+audio-src/soundfonts/
+audio-src/wav/
+audio-src/preview/
+dist/game.js.lock
+
+# Kenney 原始 zip 與解壓（只保留 dist/audio/sfx 選用檔）
+_audio_work/
+

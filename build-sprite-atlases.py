@@ -211,11 +211,14 @@ def sculpt(name, phase, cloth, weapon=None, key=None, include_head=True, gait=No
         d=rig.upper(rig.blade)-rig.upper((0,0,0))
         hand=rig.hands[1]
         base=hand+d*2
-        tip=base+d*(22 if weapon=="longSword" else 16)
+        length = 22 if weapon=="longSword" or key in (0,5) else 16
+        tip=base+d*length
         s.stroke(rig.hands[-1]-d*2,base,(1,1,1),"#774746")
         s.oval(base,(2.5,2,1.5),"#e7b465")
-        s.stroke(base+d*2,tip,(1.65,1.65,1.65),"#e96055")
-        s.stroke(base+d*2+[0,0,1],tip+d,(0.95,1,1),"#ffdb87")
+        # On contact the crescent takes over from the straight blade at the guard.
+        if key not in (3,4):
+            s.stroke(base+d*2,tip,(1.65,1.65,1.65),"#e96055")
+            s.stroke(base+d*2+[0,0,1],tip+d,(0.95,1,1),"#ffdb87")
     elif weapon in ("knife","fan"):
         for side,hand in rig.hands.items():
             if key in (3,4) and weapon=="knife" and side==1:
@@ -295,30 +298,51 @@ def bake(volume, angle, normals, shadow=True):
 
 
 def sword_arc(weapon, key, angle):
-    """Project the last part of the blade's travel into the same cell as the wrists."""
+    """Draw a curved exposure of the swinging blade, rooted at the projected guard."""
     prev = Pose("tenshi",weapon,key-1)
     curr = Pose("tenshi",weapon,key)
     cs, sn = math.cos(angle), math.sin(angle)
-    length = 24 if weapon=="longSword" else 18
-    vectors = [p.upper(p.blade)-p.upper((0,0,0)) for p in (prev,curr)]
-    yaws = [math.atan2(v[1],v[0]) for v in vectors]
-    turn = (yaws[1]-yaws[0]+math.pi) % math.tau-math.pi
-    pitches = [math.asin(np.clip(v[2],-1,1)) for v in vectors]
-    def point(t, radius):
-        yaw = yaws[0]+turn*t
-        pitch = pitches[0]+(pitches[1]-pitches[0])*t
-        hand = prev.hands[1]*(1-t)+curr.hands[1]*t
-        x,y,z = hand+radius*np.array((math.cos(yaw)*math.cos(pitch),
-                                      math.sin(yaw)*math.cos(pitch),math.sin(pitch)))
-        return (round(ANCHOR[0]+cs*x-sn*y), round(ANCHOR[1]+0.68*(sn*x+cs*y)-z))
+    def project_point(point):
+        x,y,z = point
+        return np.array((ANCHOR[0]+cs*x-sn*y, ANCHOR[1]+0.68*(sn*x+cs*y)-z))
+
+    edge = curr.upper(curr.blade)-curr.upper((0,0,0))
+    guard = project_point(curr.hands[1]+2*edge)
+    forward = unit(project_point(curr.hands[1]+12*edge)-project_point(curr.hands[1]))
+    normal = np.array((-forward[1],forward[0]))
+    old_edge = prev.upper(prev.blade)-prev.upper((0,0,0))
+    old_tip = project_point(prev.hands[1]+18*old_edge)
+    if np.dot(old_tip-guard,normal) < 0:
+        normal *= -1
+    spin = weapon=="longSword"
+    radius = (23 if spin else 19) * (1 if key==3 else 0.88)
+    turn = math.radians((161 if spin else 143) if key==3 else 155)
+    samples = np.linspace(0,1,42)
+    points = []
+    for t in samples:
+        a = turn*t
+        spine = radius*(math.sin(a)*forward + (1-math.cos(a))*normal)
+        outward = math.sin(a)*forward-math.cos(a)*normal
+        width = radius*0.28*math.sin(math.pi*t)**0.85
+        points.append((spine,outward*width))
+    # Keep the grip fixed when foreshortening a swing close to the atlas edge.
+    scale = 1.0
+    for spine, spread in points:
+        for offset in (spine+spread,spine-spread):
+            for start, delta in zip(guard,offset):
+                if abs(delta)>1e-6:
+                    limit = SIZE-2-start if delta>0 else start-1
+                    scale = min(scale,limit/abs(delta))
+    def contour(amount):
+        return [tuple(np.rint(guard+scale*(spine+amount*spread)).astype(int))
+                for spine,spread in points]
+
     arc = Image.new("RGBA",(SIZE,SIZE))
     pen = ImageDraw.Draw(arc)
-    times = np.linspace(0.22,1,17)
-    outer = [point(t,length) for t in times]
-    for depth,color in ((0.34,"#ba3652"),(0.17,"#f36340"),(0.055,"#ffd287")):
-        inner = [point(t,length*(1-depth*math.sin(math.pi*i/(len(times)-1))))
-                 for i,t in enumerate(times)]
-        pen.polygon(outer+inner[::-1],fill=color)
+    colors = ("#a5274a","#ff733e","#fff1af") if key==3 else ("#8f2748","#db4549","#ffb96b")
+    outer = contour(1)
+    for inset,color in zip((-1,-0.54,0.44),colors):
+        pen.polygon(outer+contour(inset)[::-1],fill=color)
     return arc
 
 

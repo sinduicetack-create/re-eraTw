@@ -14,7 +14,7 @@ function load(search) {
     window: ui, Image: class {}, ResizeObserver: class { observe() {} }, requestAnimationFrame() {} };
   if (search !== undefined) Object.assign(context, { location: { search }, URLSearchParams });
   const sandbox = vm.createContext(context);
-  for (const file of ["assets/poses.js", "assets/meiling-poses.js", "game.js"]) {
+  for (const file of ["assets/poses.js", "assets/meiling-poses.js", "assets/reisen-poses.js", "game.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "dist", file), "utf8"), sandbox);
   }
   return sandbox;
@@ -23,7 +23,7 @@ function load(search) {
 const game = load();
 vm.runInContext(`{
   // 路線與對話資料
-  assert.deepEqual(bossRoutes, { tenshi: ["meiling", "sakuya"], sakuya: ["meiling", "tenshi"], meiling: ["tenshi", "sakuya"] });
+  assert.deepEqual(bossRoutes, { reisen: ["meiling","sakuya"], tenshi: ["meiling", "sakuya"], sakuya: ["meiling", "tenshi"], meiling: ["tenshi", "sakuya"] });
   assert.equal(bossGap, 45);
   for (const [hero, route] of Object.entries(bossRoutes)) for (const boss of route) {
     const lines = bossTalks[hero + ":" + boss];
@@ -32,6 +32,24 @@ vm.runInContext(`{
   }
   assert.equal(bossTalks["meiling:sakuya"][0][2], "門 番 失 格");
   assert.equal(fighters.meiling.intro[0][0], "D");
+
+  reset("reisen"); setMode("intro");
+  assert.equal(openingTalk().lines[0][0], "reisen");
+  openingTalk().onEnd();
+  assert.equal(hero.weapons[0].id, "lunar");
+  assert.equal(heroClips("reisen").lunar.length, 6);
+  assert(ui.timeStop.hidden);
+  hero.timeCharge = 100; activateUltimate();
+  assert.equal(hero.ultimate, null);
+  for (let row = 0; row < 8; row++) {
+    const angle = row*Math.PI/4, origin = gripOrigin("lunar",0,angle);
+    strike(hero.weapons[0],angle);
+    const shot = knives.pop();
+    assert(shot.lunar && shot.x===origin.x && shot.y===origin.y);
+    const target = {x:shot.x+shot.dx*8,y:shot.y+shot.dy*8,hp:4};
+    enemies=[target]; advanceKnife(shot, 0.04);
+    assert.equal(target.hp,3);
+  }
 
   // 三組 BOSS 的每個動作都走完六個關鍵姿勢
   reset("sakuya"); setMode("play"); spawnIn = 1e9;
@@ -206,7 +224,7 @@ console.log("Ultimates: The World freezes thrown knives, 全人類の緋想天 c
 vm.runInContext(`{
   // 三條路線的 BOSS 順序與對話
   const order = {};
-  for (const id of ["tenshi", "sakuya", "meiling"]) {
+  for (const id of Object.keys(fighters)) {
     reset(id); setMode("intro");
     assert.equal(dialogue.lines[0][1], id === "meiling" ? "D" : "P");
     while (mode === "intro") ui.action.onclick();
@@ -226,9 +244,9 @@ vm.runInContext(`{
     hitEnemy(gateBoss, gateBoss.hp); update(1.16);
     assert.equal(mode, "victory");
   }
-  assert.deepEqual(order, { tenshi: ["meiling", "sakuya"], sakuya: ["meiling", "tenshi"], meiling: ["tenshi", "sakuya"] });
+  assert.deepEqual(order, bossRoutes);
 }`, game);
-console.log("Route order for all three heroes, pre-fight dialogue and victory after the second boss passed.");
+console.log("Route order for all four heroes, pre-fight dialogue and victory after the second boss passed.");
 
 for (const [search, kit, stage] of [["?route=meiling&boss=1&notalk", "tenshi", 1], ["?route=sakuya&boss=2&notalk", "tenshi", 2], ["?route=tenshi&boss=2", "sakuya", 2]]) {
   const quick = load(search);

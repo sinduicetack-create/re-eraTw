@@ -5,7 +5,7 @@
 <title>霧夜守線</title>
 <link rel="stylesheet" href="style.css">
 <main>
-  <header><div><span class="brand">FOGLINE SURVIVOR</span><h1>霧夜守線</h1></div><button id="pause" disabled>暫停</button></header>
+  <header><div><span class="brand">FOGLINE SURVIVOR</span><h1>霧夜守線</h1></div><div class="header-actions"><button id="bgmMute" type="button" aria-pressed="false" title="關閉背景音樂">音樂 開</button><button id="sfxMute" type="button" aria-pressed="false" title="關閉音效">音效 開</button><button id="pause" disabled>暫停</button></div></header>
   <section id="field" aria-label="遊戲場地">
     <canvas id="game" width="480" height="270" aria-label="像素倖存者戰場"></canvas>
     <div id="hud" hidden><div class="vitals"><img id="faceIcon" alt=""><div><span>體力</span><div id="hearts"></div></div></div><div><span>存活時間</span><strong id="timer">00:00</strong></div><div><span>擊倒</span><strong id="score">00</strong></div><div><span id="level">Lv.1</span><progress id="xp" value="0" max="1" aria-label="經驗值"></progress></div><button id="timeStop" hidden disabled>時停 0%</button></div>
@@ -15,13 +15,17 @@
       <button data-character="sakuya"><span class="portrait blink sakuya"></span><strong>咲夜</strong><small>遠距離飛刀 · 時停吸收掉落物</small></button>
       <button data-character="tenshi"><span class="portrait blink tenshi"></span><strong>天子</strong><small>近距離緋想劍 · 持續移動乘要石</small></button>
       <button data-character="meiling"><span class="portrait blink meiling"></span><strong>美鈴</strong><small>七色旋腿 · 八極拳鉄山靠衝刺</small></button>
+      <button data-character="reisen"><span class="portrait blink reisen"></span><strong>鈴仙</strong><small>指尖瞄準 · 直線赤眼波動彈</small></button>
     </div><div id="upgrades" hidden></div>
     <section id="inventory" hidden aria-label="持有武器"><div id="weaponList"></div><div id="weaponDetail"></div></section>
     <div id="pauseActions"><button id="codex">武器圖鑑</button><button id="action" hidden>繼續遊戲</button><button id="backToSelect" hidden>返回選角</button></div></div></div>
   </section>
-  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 或觸控拖曳移動，持續推滿加速</span><span>主武器自動瞄準</span><span><kbd>Shift</kbd> 大招（咲夜時停・天子緋想天・美鈴彩光乱舞）</span><span><kbd>Esc</kbd> 暫停</span></footer>
+  <footer><span><kbd>WASD</kbd> <kbd>方向鍵</kbd> 或觸控拖曳移動，持續推滿加速</span><span>主武器自動瞄準</span><span><kbd>Shift</kbd> 大招（咲夜時停・天子緋想天・美鈴彩光乱舞）</span><span><kbd>Esc</kbd> 暫停</span><span><kbd>M</kbd> 音樂開關</span><span class="credit">東方Project二次創作　BGM 為原曲編曲（作曲：ZUN／上海アリス幻樂団）</span></footer>
 </main>
 <script src="assets/poses.js" defer></script>
 <script src="assets/meiling-poses.js" defer></script>
+<script src="assets/reisen-poses.js" defer></script>
+<script src="audio/audio-manager.js" defer></script>
+<script src="audio/sfx.js" defer></script>
 <script src="game.js" defer></script>
 </html>

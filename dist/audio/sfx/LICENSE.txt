@@ -1,0 +1,13 @@
+Fogline Survivor action SFX
+
+All files in this folder are selections from Kenney asset packs
+(https://kenney.nl/assets), released under Creative Commons CC0 1.0
+Universal: https://creativecommons.org/publicdomain/zero/1.0/
+
+They may be used in personal, educational and commercial projects.
+Credit (Kenney or www.kenney.nl) would be nice but is not mandatory.
+
+See ../../ATTRIBUTION.md (repository root) for the exact original
+filenames, pack pages, and SHA-256 checksums.
+
+Packs used: RPG Audio, Impact Sounds, Digital Audio, Sci-fi Sounds.

@@ -12,7 +12,11 @@ const chunks = new Map();
 const plantHealth = new Map();
 const ui = Object.fromEntries(["pause", "hud", "hearts", "timer", "score", "overlay", "headline", "description", "talkPortrait", "action", "level", "xp", "select", "upgrades", "joystick", "inventory", "weaponList", "weaponDetail", "backToSelect", "codex", "timeStop", "objective", "bossHealth"].map(id => [id, document.getElementById(id)]));
 const maxWeaponLevel = 10;
+// 音效：Kenney CC0
+function sfx(name, opts) { if (typeof FoglineAudio !== "undefined") FoglineAudio.play(name, opts); }
 const fighters = {
+  reisen: { name: "鈴仙", primary: "lunar", reward: "bolt",
+    intro: [["A", "門前的動靜，我在竹林裡都聽見了。先讓我看看，是誰的波長亂了。"]] },
   sakuya: { name: "咲夜", primary: "knife", reward: "fan",
     intro: [
       ["A", "這把銀刀？是切蛋糕用的。今天是。"],
@@ -32,6 +36,7 @@ const fighters = {
     ] }
 };
 const weaponLore = {
+  lunar: "鈴仙伸指瞄準，指尖凝出與紅瞳同色的波動。",
   sword: "天界之寶，比那名居一族世代相傳用以控制緋紅色氣質之物。威力不在於其鋒利，而是能控制並引發氣候災害。",
   longSword: "天人心所微細，想時非有想之為是作「非想」，但仍有想之態，故為「非非想」。此天為世之頂，是此世道修者所能及的最高境界。",
   knife: "咲夜的飛刀，你以為有很多把嗎？瀟灑女僕的心細，只有她自己知道。毫不浪費地撿回每一把並同時時停重新研磨洗滌、再次使用，才能避免浪費與疾病的交互感染。",
@@ -44,6 +49,7 @@ const weaponLore = {
   qiOrb: "把氣凝成一顆星的形狀推出去。慢，但很難躲。"
 };
 const weapons = {
+  lunar: { name: "赤眼波動彈", kind: "bolt", text: "鈴仙從指尖向最近的敵人射出直線波動彈。", damage: 1, gain: 1, range: 0.85, reach: 0.05, viewport: true, cooldown: 0.48 },
   knife: { name: "飛刀", kind: "bolt", text: "瞄準最近敵人。Lv.5 開始可穿過一個目標。", damage: 1, gain: 1, range: 1.5, reach: 0.06, viewport: true, cooldown: 0.42 },
   sword: { name: "緋想劍", kind: "slash", text: "朝角色面向揮擊，命中正前方扇形內所有敵人。", damage: 2, gain: 1, range: 54, reach: 4, halfArc: Math.PI / 3, motion: 0.36, cooldown: 0.68 },
   fan: { name: "銀刃連舞", kind: "combo", text: "咲夜專屬。朝移動面向以三道銀光交錯連斬，收尾斬伸得更遠。取得後可在春度升級時進化。每段可命中範圍內的所有敵人。", damage: 2, gain: 1, range: 76, reach: 5, halfArc: Math.PI * 0.39, cooldown: 1.7 },
@@ -118,13 +124,22 @@ function weaponSummary(id, level) {
   if (spec.kind === "dash") return `傷害 ${stats.damage} · 衝刺 ${range} · 終點衝擊 ${stats.damage + 1}`;
   return `傷害 ${stats.damage} · ${spec.kind === "slash" || spec.kind === "pulse" ? "半徑" : "射程"} ${range}${extra}`;
 }
+// 第三階段：天子月牙依攻擊半徑畫出：圖集用拿掉固定月牙的版本，缺檔時退回原圖集。
+function attackSheet(id, upper = false) {
+  const file = `assets/${id}-attack${upper ? "-upper" : ""}`;
+  return id === "tenshi" ? `${file}-noarc.png` : `${file}.png`;
+}
+function useSheet(image, id, upper = false) {
+  image.onerror = () => { image.onerror = null; image.src = `assets/${id}-attack${upper ? "-upper" : ""}.png`; };
+  image.src = attackSheet(id, upper);
+}
 for (const [id, fighter] of Object.entries(fighters)) {
   fighter.movement = new Image();
   fighter.upper = new Image();
   fighter.blink = new Image();
   fighter.eyeDrop = new Image();
   fighter.atlas = new Image();
-  fighter.atlas.src = `assets/${id}-attack.png`;
+  useSheet(fighter.atlas, id);
 }
 let mode = "ready";
 // 試玩網址：index.html?route=<sakuya|tenshi|meiling>&boss=<1|2> 直接開局，約四秒後該路線第 1／2 位 BOSS 登場。
@@ -135,6 +150,8 @@ const quickBossTest = Boolean(query?.has("boss")) && !quickRoute;
 const quickStage = Number(query?.get("boss")) === 2 ? 2 : 1;
 const quickUlt = Boolean(query?.has("ult"));
 const quickNoTalk = Boolean(query?.has("notalk"));
+// &hitbox：疊上真正的攻擊判定（[ ] 鍵可即時降／升武器等級）。&lv=1–10 設定武器等級，&evolve 直接進化主武器。
+const showHitbox = Boolean(query?.has("hitbox"));
 let seed, hero, enemies, knives, sparks, drops, sweeps, fallingStones, hostileShots, gateBoss, elapsed, defeats, spawnIn, selectedWeapon;
 let smallDefeats, nextMiniAt, endless, nextMeilingAt;
 let routeStage, bossesCleared, nextBossAt, endlessTurn;
@@ -145,7 +162,7 @@ function reset(character = "sakuya") {
     fighter.movement.src = `assets/${character}-movement.png`;
     fighter.blink.src = `assets/${character}-idle-blink.png`;
     fighter.eyeDrop.src = `assets/${character}-eye-drop.png`;
-    fighter.upper.src = `assets/${character}-attack-upper.png`;
+    useSheet(fighter.upper, character, true);
   }
   seed = Math.floor(Math.random() * 2147483647);
   chunks.clear();
@@ -214,6 +231,7 @@ function chunk(x, y) {
       const px = x * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 1) * (chunkSize - 24));
       const py = y * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 2) * (chunkSize - 24));
       if (py < 63 || py >= arena.bottom || px < arena.left || px >= arena.right) continue;
+      if (!classicMap && !mapClear(px, py)) continue;
       const kind = Math.floor(hash(x, y, i * 3 + 3) * 5);
       props.push({ x: px, y: py, kind, id: key + ":" + i, maxHp: [4, 1][kind] ?? 0 });
     }
@@ -255,10 +273,11 @@ function scenery(prop, x, y) {
   } else if (prop.kind === 0) {
     rect(x - 10, y - 3, 23, 6, "#191923");
     rect(x - 2, y - 13, 5, 15, "#614a48");
-    rect(x - 9, y - 20, 18, 12, "#272638");
-    rect(x - 6, y - 23, 13, 14, "#46384c");
-    rect(x - 9, y - 16, 15, 7, "#634453");
-    rect(x - 5, y - 19, 5, 3, "#85555a");
+    const leaf = classicMap ? ["#272638", "#46384c", "#634453", "#85555a"] : ["#1d3a2a", "#2f5c37", "#417a43", "#6aa25a"];
+    rect(x - 9, y - 20, 18, 12, leaf[0]);
+    rect(x - 6, y - 23, 13, 14, leaf[1]);
+    rect(x - 9, y - 16, 15, 7, leaf[2]);
+    rect(x - 5, y - 19, 5, 3, leaf[3]);
     if (hp < prop.maxHp) rect(x-2,y-5,3,2,"#ca9b76");
   } else if (prop.kind === 1) {
     rect(x-9,y-1,19,3,"#252c32");
@@ -430,7 +449,7 @@ const meilingCam = { x: 0, y: 0 };
 function loadBossArt(id) {
   if (bossArt[id]) return bossArt[id];
   const art = { atlas: new Image(), movement: new Image(), blink: new Image(), cutIn: new Image() };
-  art.atlas.src = `assets/${id}-attack.png`;
+  useSheet(art.atlas, id);
   art.movement.src = `assets/${id}-movement.png`;
   art.blink.src = `assets/${id}-idle-blink.png`;
   art.cutIn.src = `assets/${id}-talk-B.png`;
@@ -602,11 +621,13 @@ function meilingHit(enemy, damage) {
 function meilingShot(enemy, angle, speed, color, extra = {}) {
   hostileShots.push({ x: enemy.x + Math.cos(angle) * 14, y: enemy.y - 4 + Math.sin(angle) * 10,
     dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed, color, life: 5.5, kind: "petal", ...extra });
+  sfx("shoot");
 }
 
 function knifeShot(x, y, angle, speed, extra = {}) {
   hostileShots.push({ x, y, dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed, color: "#cfe8ff",
     life: 4, kind: "knife", ...extra });
+  sfx("knife");
 }
 
 function pickMeilingMove(enemy, distance) {
@@ -632,6 +653,7 @@ function hostileSweep(enemy, range, halfArc, style, damage = true) {
   const dx = hero.x - enemy.x, dy = hero.y - enemy.y;
   const gap = Math.hypot(dx, dy);
   meilingFx.push({ kind: "sweep", x: enemy.x, y: enemy.y, angle: enemy.angle, range, halfArc, style, age: 0, life: style === "flame" ? 0.42 : 0.28 });
+  sfx(style === "rainbow" ? "kick" : "slash");
   if (damage && gap <= range && (halfArc >= Math.PI || Math.cos(Math.atan2(dy, dx) - enemy.angle) >= Math.cos(halfArc))) damageHero();
 }
 
@@ -800,7 +822,7 @@ function tenshiAct(enemy, move, frame, entered, dt, { distance, toHero }) {
     }
     if (entered && frame.key === 3) {
       hostileSweep(enemy, 98, Math.PI / 3, "flame");
-      emberBurst(enemy.x + Math.cos(enemy.angle) * 50, enemy.y + Math.sin(enemy.angle) * 34, 14, enemy.angle);
+      emberBurst(enemy.x + Math.cos(enemy.angle) * 50, enemy.y + Math.sin(enemy.angle) * 34, 14, enemy.angle, 26);
       screenShake = 0.12;
     }
   } else if (move.name === "longSword") {
@@ -893,10 +915,10 @@ function sakuyaAct(enemy, move, frame, entered, dt, { distance, toHero }) {
   }
 }
 
-function emberBurst(x, y, count, angle = null) {
+function emberBurst(x, y, count, angle = null, reach = Infinity) {
   for (let i = 0; i < count; i++) {
     const a = angle === null ? Math.random() * Math.PI * 2 : angle + (Math.random() - 0.5) * 1.6;
-    const v = 50 + Math.random() * 110;
+    const v = Math.min(50 + Math.random() * 110, reach / 0.6);
     sparks.push({ x, y, dx: Math.cos(a) * v, dy: Math.sin(a) * v - 30, life: 0.3 + Math.random() * 0.3,
       color: ["#fff3c4", "#ffd27a", "#ff7a3d", "#ff3b2f"][i % 4] });
   }
@@ -1298,6 +1320,7 @@ const ultimates = {
 };
 
 function activateUltimate() {
+  if (!ultimates[hero.character]) return;
   if (mode !== "play" || hero.timeCharge < 100 || hero.frozen > 0 || hero.ultimate) return;
   hero.timeCharge = 0;
   announce(ultimates[hero.character].card, hero.character === "sakuya" ? 2.3 : 2.6);
@@ -1311,6 +1334,7 @@ function activateUltimate() {
   }
   hero.pending = false;
   hero.dash = null;
+  sfx("ult");
   updateTimeStopLabel();
 }
 
@@ -1346,6 +1370,7 @@ function updateUltimate(dt) {
       hostileShots = [];
       meilingFx.push({ kind: "scarletWave", x: hero.x, y: hero.y, age: 0, life: 0.9 });
       emberBurst(hero.x, hero.y, 40);
+      sfx("explode");
     }
     if (ult.t >= 2.0) { hero.ultimate = null; hero.attack = 0; }
   } else if (ult.kind === "rainbow") {
@@ -1365,6 +1390,7 @@ function updateUltimate(dt) {
           distance: 240, remaining: 240, life: 1.6, damage: 2 + Math.floor(level / 3), remainingHits: 3, hit: new Set(),
           petal: meilingRainbow[(ult.wave + arm) % 7], homing: false, target: null, handle: "#000" });
       }
+      sfx("orb");
       ult.emit = 0.07;
     }
     if (ult.t >= 3.0) { hero.ultimate = null; hero.attack = 0; }
@@ -1412,13 +1438,15 @@ function drawUltimateFx(left, top) {
 
 
 // ===== 路線：選定角色後依序迎戰兩位 BOSS，打完接無限模式 =====
-const bossRoutes = { tenshi: ["meiling", "sakuya"], sakuya: ["meiling", "tenshi"], meiling: ["tenshi", "sakuya"] };
+const bossRoutes = { reisen: ["meiling", "sakuya"], tenshi: ["meiling", "sakuya"], sakuya: ["meiling", "tenshi"], meiling: ["tenshi", "sakuya"] };
 const bossNames = { meiling: "紅美鈴", tenshi: "比那名居天子", sakuya: "十六夜咲夜" };
 // 第一位 BOSS 被擊倒後，隔這麼多秒第二位登場（中間照常刷怪，可以撿經驗、升級）。
 const bossGap = 45;
-const speakers = { sakuya: "咲夜", tenshi: "天子", meiling: "美鈴" };
+const speakers = { reisen: "鈴仙", sakuya: "咲夜", tenshi: "天子", meiling: "美鈴" };
 // 對戰前的對話：[說話者, 表情, 台詞]。台詞照 Joy 提供的原文；表情 P＝頭像，A 平靜、B 開口、C 閉眼／得意、D 翻白眼。
 const bossTalks = {
+  "reisen:meiling": [["reisen", "P", "門番小姐，先停一下。隔著霧，我都能看見妳的氣在晃。"]],
+  "reisen:sakuya": [["sakuya", "A", "永遠亭今天出診到紅魔館了嗎？"], ["reisen", "P", "嗯。請先把飛刀收起來，量個脈可用不到那個。"]],
   "tenshi:meiling": [["tenshi", "B", "殭屍化浪潮居然也對紅魔館門番有影響?...原來不是，是殭屍太弱太好欺負了，讓門番得意忘形暴走化了。也好，這樣就不無聊了！"]],
   "tenshi:sakuya": [
     ["sakuya", "A", "就算是暴走門番，還是得由我們自己家來處置，輪不到外人管教。"],
@@ -1466,6 +1494,7 @@ function summonRouteBoss(stage) {
 
 // ===== 美鈴可操作時的動作欄位（不寫進 spritePoses.characters，原本的咲夜／天子測試不受影響）=====
 function heroClips(id) {
+  if (id === "reisen") return reisenPoses.clips;
   if (spritePoses.characters[id]) return spritePoses.characters[id];
   if (id !== "meiling" || !meilingSpec) return null;
   const c = meilingSpec.clips;
@@ -1502,6 +1531,7 @@ function updateHeroDash(dt) {
   meilingFx.push({ kind: "impact", x, y, age: 0, life: 0.34 });
   meilingFx.push({ kind: "label", text: "鉄山靠", x, y: y - 40, age: 0, life: 0.7 });
   screenShake = Math.max(screenShake, 0.12);
+  sfx("punch");
 }
 
 function explodeOrb(k) {
@@ -1513,6 +1543,7 @@ function explodeOrb(k) {
   for (const plant of nearbyPlants(k.x, k.y, radius)) hitPlant(plant, k.damage);
   meilingFx.push({ kind: "impact", x: k.x, y: k.y + 10, age: 0, life: 0.3 });
   burst(k.x, k.y, "#c8f0ff");
+  sfx("explode");
 }
 
 function drawSweepGlow(sweep, x, y, progress) {
@@ -1536,9 +1567,9 @@ function drawSweepGlow(sweep, x, y, progress) {
     ctx.fill();
     for (let i = 0; i < 10; i++) {
       const a = angle - halfArc + 2 * halfArc * ((i * 0.618 + seed) % 1);
-      const r = range * (0.75 + 0.35 * progress + ((i * 0.37) % 0.2));
+      const r = range * Math.min(0.96, 0.62 + 0.28 * progress + ((i * 0.37) % 0.2) * 0.4);
       ctx.fillStyle = i % 3 ? `rgba(255,170,70,${fade})` : `rgba(255,245,200,${fade})`;
-      ctx.fillRect(Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r - progress * 10), 2, 2);
+      ctx.fillRect(Math.round(Math.cos(a) * r - 1), Math.round(Math.sin(a) * r - 1), 2, 2);
     }
   } else {
     const palette = style === "rainbow" ? meilingRainbow : ["#5f8fff", "#8fc4ff", "#cfe8ff"];
@@ -1562,6 +1593,47 @@ function drawSweepGlow(sweep, x, y, progress) {
       ctx.fillRect(sx, sy, 1, 1);
     }
   }
+  ctx.restore();
+}
+
+// ?hitbox：青色虛線＝主角揮劍的真實判定（淡線是下一刀的半徑），洋紅＝BOSS 揮劍判定，黃點＝敵人判定點，白點＝主角。
+function drawHitboxes(left, top) {
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.font = "8px monospace";
+  const sector = (x, y, range, angle, halfArc, color) => {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    if (halfArc < Math.PI) ctx.moveTo(x, y);
+    ctx.arc(x, y, range, angle - halfArc, angle + halfArc);
+    if (halfArc < Math.PI) ctx.closePath();
+    ctx.stroke();
+  };
+  const hx = Math.round(hero.x - left), hy = Math.round(hero.y - top);
+  ctx.setLineDash([3, 2]);
+  let line = 0;
+  for (const weapon of hero.weapons) {
+    const spec = weapons[weapon.id];
+    if (spec.kind !== "slash") continue;
+    const range = worldRange(weapon.id, weaponStats(weapon.id, weapon.level));
+    ctx.globalAlpha = 0.4;
+    sector(hx, hy, range, hero.attack > 0 ? hero.attackAngle : hero.facing, spec.halfArc ?? Math.PI, "#7cf7ff");
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#7cf7ff";
+    ctx.fillText(`${spec.name} Lv.${weapon.level} 半徑 ${range}`, hx - 36, hy + 16 + 10 * line++);
+  }
+  ctx.setLineDash([]);
+  for (const sweep of sweeps) {
+    if (sweep.earth) continue;
+    sector(Math.round(sweep.x - left), Math.round(sweep.y - top), sweep.range, sweep.angle, sweep.halfArc, "#00e5ff");
+  }
+  for (const fx of meilingFx) {
+    if (fx.kind === "sweep") sector(Math.round(fx.x - left), Math.round(fx.y - top), fx.range, fx.angle, fx.halfArc, "#ff4dff");
+  }
+  ctx.fillStyle = "#ffe14d";
+  for (const enemy of enemies) if (enemy.hp > 0) ctx.fillRect(Math.round(enemy.x - left) - 1, Math.round(enemy.y - top) - 1, 3, 3);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(hx - 1, hy - 1, 3, 3);
   ctx.restore();
 }
 
@@ -1650,10 +1722,371 @@ function drawEyeDrop(left, top) {
   ctx.drawImage(icon, x, y, size, size);
 }
 
+// ===== 紅魔館前庭・曙光地圖（2026-11-24）=====
+// 構想參考 Torchlight Depths（kevin_t_ngo，100 KB 單檔 WebGL 地城）：靜態場景＋低解析光照圖＋暖色點光源＋霧與暗角。
+// 原作沒有授權條款，所以這裡完全自行以 Canvas 2D 重寫，沒有複製任何原始碼。
+// 地面一次烘焙成一張畫布（不需額外圖檔）；每格只畫 1/4 解析度的光照圖再以 multiply 疊上。
+// 網址加 ?oldmap 可切回舊地圖對照。
+const classicMap = Boolean(query?.has("oldmap"));
+const mapBake = { canvas: null, x0: -704, y0: -340, w: 1408, h: 1750 };
+const mapLamps = [];
+for (const y of [130, 310, 490, 890, 1070, 1250]) for (const x of [-62, 62]) mapLamps.push({ x, y, p: mapLamps.length * 2.39 });
+for (const x of [-112, 112]) mapLamps.push({ x, y: 700, p: x * 0.37 });
+const mapWindows = [];
+const mapGateLamps = [{ x: -66, y: -25, p: 0.4 }, { x: 62, y: -25, p: 3.1 }];
+
+function mapHash(x, y, s = 0) {
+  let v = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s, 1442695041);
+  v = Math.imul(v ^ (v >>> 13), 1274126177);
+  return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
+}
+
+function mapNoise(step, salt) {
+  const gw = Math.ceil(mapBake.w / step) + 2, gh = Math.ceil(mapBake.h / step) + 2;
+  const grid = new Float32Array(gw * gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) grid[j * gw + i] = mapHash(i, j, salt);
+  return (px, py) => {
+    const fx = px / step, fy = py / step, i = fx | 0, j = fy | 0;
+    const tx = fx - i, ty = fy - j, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = grid[j * gw + i], b = grid[j * gw + i + 1], c = grid[(j + 1) * gw + i], d = grid[(j + 1) * gw + i + 1];
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+}
+
+// 地面分區：0 草地、1 石板路、2 路緣石、3 玫瑰花圃、4 林地、5 紅磚牆、6 屋頂、7 噴水池水面、8 池緣
+function mapZone(wx, wy) {
+  if (wy < -70) {
+    if (Math.abs(wx) <= 420 && wy >= -300) return 5;
+    if (Math.abs(wx) <= 46 && wy >= -340) return 5;
+    if (Math.abs(wx) <= 430 && wy >= -318) return 6;
+    return 4;
+  }
+  if (wx < arena.left || wx >= arena.right || wy >= arena.bottom) return 4;
+  if (wy < 0) return 1;
+  const dx = wx, dy = wy - 700, r = Math.hypot(dx, dy);
+  if (r < 26) return 7;
+  if (r < 32) return 8;
+  if (r < 96) {
+    if (r >= 46 && r < 58 && Math.abs(dx) > 16 && Math.abs(dy) > 16) return 3;
+    return r >= 93 ? 2 : 1;
+  }
+  const half = wy < 56 ? 104 : wy < 96 ? 104 - (wy - 56) * 1.7 : 36;
+  const ax = Math.abs(wx);
+  if (ax < half - 3) return 1;
+  if (ax < half) return 2;
+  if (wy > 112 && wy < 1306 && Math.abs(wy - 700) > 112 && ((wy + 30) % 180) > 22 && ax >= half + 2 && ax < half + 10) return 3;
+  return 0;
+}
+
+function bakeMansionGround() {
+  const { x0, y0, w, h } = mapBake;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  const img = g.createImageData(w, h), d = img.data;
+  const n16 = mapNoise(16, 7), n64 = mapNoise(64, 11), n6 = mapNoise(6, 13);
+  for (let py = 0; py < h; py++) {
+    const wy = py + y0;
+    for (let px = 0; px < w; px++) {
+      const wx = px + x0, zone = mapZone(wx, wy);
+      const hv = mapHash(wx, wy, 1);
+      let r, gg, b;
+      if (zone === 0) {
+        // 修剪過的草坪：兩層雜訊＋割草條紋＋草尖亮點與零星小花。
+        const n = n16(px, py) * 0.55 + n64(px, py) * 0.45;
+        const stripe = (Math.floor((wx + 2000) / 40) & 1) ? 7 : -3;
+        r = 44 + 40 * n; gg = 92 + 52 * n + stripe; b = 40 + 22 * n;
+        if (hv > 0.9) { r += 16; gg += 24; b += 6; }
+        else if (hv < 0.1) { r -= 12; gg -= 18; b -= 8; }
+        const f = mapHash(wx >> 1, wy >> 1, 5);
+        if (f > 0.9978) { if (f > 0.9992) { r = 236; gg = 226; b = 214; } else { r = 236; gg = 206; b = 96; } }
+      } else if (zone === 1 || zone === 2 || zone === 8) {
+        // 石板：8 px 一列、12 px 一塊，錯縫排列；縫裡偶有青苔。
+        const big = zone !== 1 ? 4 : 12;
+        const row = Math.floor(wy / (zone === 1 ? 8 : 4)), off = (row & 1) * (big >> 1);
+        const my = ((wy % (zone === 1 ? 8 : 4)) + 8) % (zone === 1 ? 8 : 4), mx = (((wx + off) % big) + big) % big;
+        const stone = mapHash(Math.floor((wx + off) / big), row, 3);
+        if (my === 0 || mx === 0) {
+          const moss = mapHash(wx >> 1, wy >> 1, 4) > 0.62;
+          r = moss ? 66 : 88; gg = moss ? 96 : 84; b = moss ? 54 : 80;
+        } else {
+          const wear = n6(px, py) * 14 + stone * 26;
+          r = (zone === 1 ? 150 : 178) + wear; gg = (zone === 1 ? 142 : 168) + wear; b = (zone === 1 ? 132 : 152) + wear * 0.9;
+          if (my === 1 || mx === 1) { r += 14; gg += 14; b += 12; }
+          if (my === (zone === 1 ? 7 : 3)) { r -= 18; gg -= 18; b -= 14; }
+          if (hv > 0.985) { r -= 30; gg -= 30; b -= 26; }
+        }
+      } else if (zone === 3) {
+        // 紅魔館前的玫瑰花圃。
+        const leaf = mapHash(wx >> 1, wy >> 1, 8);
+        if (leaf > 0.78) { r = 196 + leaf * 40; gg = 34; b = 52; if (hv > 0.8) { r = 240; gg = 90; b = 100; } }
+        else if (leaf > 0.25) { r = 40; gg = 86 + leaf * 30; b = 44; }
+        else { r = 70; gg = 50; b = 40; }
+      } else if (zone === 4) {
+        // 外圍林地：深色樹冠。
+        const n = n16(px, py) * 0.6 + mapHash(wx >> 2, wy >> 2, 6) * 0.4;
+        r = 18 + 26 * n; gg = 40 + 44 * n; b = 28 + 18 * n;
+        if (hv > 0.93) { r += 10; gg += 16; }
+      } else if (zone === 5) {
+        // 紅磚：4 px 一列、8 px 一塊。
+        const row = Math.floor(wy / 4), off = (row & 1) * 4;
+        const my = ((wy % 4) + 4) % 4, mx = (((wx + off) % 8) + 8) % 8;
+        const brick = mapHash(Math.floor((wx + off) / 8), row, 2);
+        if (my === 0 || mx === 0) { r = 92; gg = 30; b = 38; }
+        else { r = 140 + brick * 26; gg = 34 + brick * 10; b = 42 + brick * 8; }
+      } else if (zone === 6) {
+        r = 54 + hv * 10; gg = 46 + hv * 8; b = 66 + hv * 10;
+        if (((wy % 4) + 4) % 4 === 0) { r -= 12; gg -= 12; b -= 12; }
+      } else {
+        const ripple = Math.sin((Math.hypot(wx, wy - 700)) * 0.9) * 10;
+        r = 60 + ripple; gg = 110 + ripple; b = 150 + ripple;
+      }
+      const i = (py * w + px) * 4;
+      d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const R = (x, y, ww, hh, color) => { g.fillStyle = color; g.fillRect(x - x0, y - y0, ww, hh); };
+  // 林地與草坪交界的陰影。
+  const edge = (x, y, ww, hh, x1, y1, x2, y2) => {
+    const gr = g.createLinearGradient(x1 - x0, y1 - y0, x2 - x0, y2 - y0);
+    gr.addColorStop(0, "rgba(10,24,16,0.55)"); gr.addColorStop(1, "rgba(10,24,16,0)");
+    g.fillStyle = gr; g.fillRect(x - x0, y - y0, ww, hh);
+  };
+  edge(arena.left, 0, 26, arena.bottom, arena.left, 0, arena.left + 26, 0);
+  edge(arena.right - 26, 0, 26, arena.bottom, arena.right, 0, arena.right - 26, 0);
+  edge(arena.left, arena.bottom - 22, arena.right - arena.left, 22, 0, arena.bottom, 0, arena.bottom - 22);
+  // 紅魔館正面：基座、腰線、窗、玄關、鐘樓。
+  R(-420, -78, 840, 8, "#4a3a40");
+  R(-420, -79, 840, 1, "#7b6a6a");
+  for (const y of [-146, -218]) { R(-420, y, 840, 4, "#d9c7b0"); R(-420, y + 4, 840, 1, "#7a4a44"); }
+  R(-424, -304, 848, 4, "#d9c7b0");
+  for (const x of [-380, 380]) { R(x - 2, -300, 4, 222, "#7d2228"); }
+  for (const [top, lower] of [[-132, true], [-204, false]]) {
+    for (let x = -400; x <= 400; x += 40) {
+      if (Math.abs(x) < 70) continue;
+      const lit = mapHash(x, top, 21) > 0.55;
+      R(x - 8, top, 16, 36, "#e6d6c0");
+      R(x - 6, top - 3, 12, 3, "#e6d6c0");
+      R(x - 6, top + 2, 12, 30, lit ? "#f2b46a" : "#2a3150");
+      if (lit) R(x - 6, top + 2, 12, 6, "#ffd89a");
+      else R(x - 5, top + 3, 3, 10, "#46507a");
+      R(x - 1, top + 2, 2, 30, "#e6d6c0");
+      R(x - 6, top + 15, 12, 2, "#e6d6c0");
+      R(x - 9, top + 34, 18, 2, "#bfae98");
+      if (lit && lower) mapWindows.push({ x, y: top + 18, p: x * 0.11 });
+    }
+  }
+  // 玄關：柱、山牆、雙開門、階梯。
+  R(-54, -170, 108, 6, "#e8dccb");
+  for (let i = 0; i < 9; i++) R(-46 + i * 5, -178 + Math.abs(i - 4) * 2, 92 - i * 10 > 0 ? 6 : 6, 8 - Math.abs(i - 4) * 2, "#e8dccb");
+  for (const x of [-44, -30, 30, 44]) { R(x - 3, -164, 6, 86, "#e8dccb"); R(x + 1, -164, 2, 86, "#b9aa98"); }
+  R(-18, -122, 36, 44, "#2b1218");
+  R(-15, -125, 30, 3, "#3a1a20");
+  R(-15, -118, 13, 38, "#5a2a30"); R(2, -118, 13, 38, "#5a2a30");
+  R(-1, -118, 2, 38, "#1c0c10");
+  R(-12, -136, 24, 8, "#f2b46a");
+  R(-12, -136, 24, 2, "#ffe1a8");
+  R(-36, -74, 72, 4, "#c8beb0"); R(-44, -70, 88, 4, "#b2a89a");
+  mapWindows.push({ x: 0, y: -100, p: 1.3, door: true });
+  // 鐘樓的錶盤。
+  g.fillStyle = "#e8dccb"; g.beginPath(); g.arc(-x0, -262 - y0, 17, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#f6efe2"; g.beginPath(); g.arc(-x0, -262 - y0, 14, 0, Math.PI * 2); g.fill();
+  R(-1, -274, 2, 12, "#3a2a2e"); R(0, -263, 9, 2, "#3a2a2e");
+  for (let i = 0; i < 12; i++) R(Math.round(Math.cos(i * Math.PI / 6) * 11) - 1, Math.round(-262 + Math.sin(i * Math.PI / 6) * 11) - 1, 2, 2, "#7a5a50");
+  // 噴水池中央的水柱台座。
+  R(-5, 695, 10, 10, "#cfc4b4"); R(-3, 693, 6, 4, "#e9e1d4"); R(-1, 690, 2, 3, "#bfe6ff");
+  return c;
+}
+
+// 道具（樹、石、草叢）不長在石板路、花圃與噴水池上，讓通往正門的路保持乾淨。
+function mapClear(x, y) {
+  return mapZone(x, y) === 0 && mapZone(x - 12, y) === 0 && mapZone(x + 12, y) === 0 && mapZone(x, y + 6) === 0;
+}
+
+function drawMansionGround(left, top) {
+  if (!mapBake.canvas) mapBake.canvas = bakeMansionGround();
+  ctx.fillStyle = "#122016";
+  ctx.fillRect(0, 0, width, height);
+  const sx = left - mapBake.x0, sy = top - mapBake.y0;
+  const ax = Math.max(0, sx), ay = Math.max(0, sy);
+  const bx = Math.min(mapBake.w, sx + width), by = Math.min(mapBake.h, sy + height);
+  if (bx > ax && by > ay) ctx.drawImage(mapBake.canvas, ax, ay, bx - ax, by - ay, ax - sx, ay - sy, bx - ax, by - ay);
+}
+
+function drawLampPost(x, y) {
+  rect(x - 3, y - 1, 7, 2, "#1d1b24");
+  rect(x - 1, y - 20, 2, 20, "#2c2a33");
+  rect(x - 3, y - 27, 7, 7, "#2c2a33");
+  rect(x - 2, y - 26, 5, 5, "#ffd58f");
+  rect(x - 1, y - 25, 2, 2, "#fff3d0");
+  rect(x - 4, y - 28, 9, 2, "#3b3843");
+  rect(x, y - 30, 1, 2, "#3b3843");
+}
+
+function addMapProps(left, top, draws) {
+  for (const lamp of mapLamps) {
+    const x = lamp.x - left, y = lamp.y - top;
+    if (x < -20 || x > width + 20 || y < -10 || y > height + 40) continue;
+    draws.push({ y: lamp.y, draw: () => drawLampPost(x, y) });
+  }
+}
+
+// 曙光由東方低角度照來：影子往西拉長。
+function drawDawnShadows(left, top) {
+  ctx.save();
+  ctx.fillStyle = "rgba(10,16,32,0.34)";
+  ctx.beginPath();
+  for (let cy = Math.floor((top - 26) / chunkSize); cy <= Math.floor((top + height + 26) / chunkSize); cy++) {
+    for (let cx = Math.floor((left - 60) / chunkSize); cx <= Math.floor((left + width + 26) / chunkSize); cx++) {
+      for (const prop of chunk(cx, cy)) {
+        const x = prop.x - left, y = prop.y - top;
+        if (x < -50 || x > width + 20 || y < -10 || y > height + 10) continue;
+        const hp = plantHealth.get(prop.id) ?? prop.maxHp;
+        const [dx, rx, ry] = prop.kind === 0 ? (hp ? [-18, 20, 4.5] : [-6, 7, 2]) : prop.kind === 2 ? [-9, 10, 3] : prop.kind === 3 ? [-10, 10, 1.6] : [-6, 7, 2];
+        ctx.moveTo(x + dx + rx, y);
+        ctx.ellipse(x + dx, y, rx, ry, -0.06, 0, Math.PI * 2);
+      }
+    }
+  }
+  for (const lamp of mapLamps) {
+    const x = lamp.x - left, y = lamp.y - top;
+    if (x < -50 || x > width + 30 || y < -10 || y > height + 10) continue;
+    ctx.moveTo(x - 2, y);
+    ctx.ellipse(x - 17, y, 17, 1.8, -0.05, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+const mapLight = { canvas: null, ctx: null, warm: null, cool: null, mist: null, vignette: null, vw: 0, vh: 0 };
+
+function mapLightSprite(r, g, b, mid = 0.42) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  gr.addColorStop(mid, `rgba(${r},${g},${b},0.42)`);
+  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 64, 64);
+  return c;
+}
+
+// 燈火的晃動：三個不成整數比的正弦相加，看起來不規則。
+function mapFlicker(p) {
+  const t = elapsed;
+  return 1 + 0.06 * Math.sin(t * 7.3 + p) + 0.04 * Math.sin(t * 12.9 + p * 2.1) + 0.025 * Math.sin(t * 23.7 + p * 0.7);
+}
+
+function drawDawnLight(left, top) {
+  const q = 4, lw = Math.ceil(width / q) + 1, lh = Math.ceil(height / q) + 1;
+  if (!mapLight.canvas) {
+    mapLight.canvas = document.createElement("canvas");
+    mapLight.ctx = mapLight.canvas.getContext("2d");
+    mapLight.warm = mapLightSprite(255, 168, 86);
+    mapLight.cool = mapLightSprite(150, 150, 140, 0.55);
+    mapLight.mist = mapLightSprite(170, 186, 215, 0.6);
+  }
+  if (mapLight.canvas.width !== lw || mapLight.canvas.height !== lh) {
+    mapLight.canvas.width = lw; mapLight.canvas.height = lh;
+    mapLight.vw = 0;
+  }
+  if (mapLight.vw !== width || mapLight.vh !== height) {
+    const v = document.createElement("canvas");
+    v.width = width; v.height = height;
+    const x = v.getContext("2d");
+    const gr = x.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.32, width / 2, height / 2, Math.hypot(width, height) * 0.56);
+    gr.addColorStop(0, "rgba(6,8,22,0)");
+    gr.addColorStop(1, "rgba(6,8,22,0.62)");
+    x.fillStyle = gr; x.fillRect(0, 0, width, height);
+    mapLight.vignette = v; mapLight.vw = width; mapLight.vh = height;
+  }
+  const L = mapLight.ctx;
+  L.globalCompositeOperation = "source-over";
+  L.globalAlpha = 1;
+  // 環境光：黎明前的藍紫，越往東（右）越暖越亮。
+  const amb = wx => { const t = Math.max(0, Math.min(1, (wx + 700) / 1400)); return `rgb(${88 + 76 * t | 0},${98 + 42 * t | 0},${156 - 4 * t | 0})`; };
+  const ag = L.createLinearGradient(0, 0, lw, 0);
+  ag.addColorStop(0, amb(left)); ag.addColorStop(1, amb(left + width));
+  L.fillStyle = ag; L.fillRect(0, 0, lw, lh);
+  // 館前與外圍林地擋住天光：靠北牆與兩側較暗。
+  L.globalCompositeOperation = "multiply";
+  const ny = (-20 - top) / q, sy = (110 - top) / q;
+  if (sy > 0) {
+    const mg = L.createLinearGradient(0, ny, 0, sy);
+    mg.addColorStop(0, "rgb(120,120,160)"); mg.addColorStop(1, "rgb(255,255,255)");
+    L.fillStyle = mg; L.fillRect(0, 0, lw, Math.min(lh, sy + 1));
+  }
+  // 點光源。
+  L.globalCompositeOperation = "lighter";
+  const pool = (sprite, x, y, r, a, squash = 0.72) => {
+    const sx = (x - left) / q, sy2 = (y - top) / q, rr = r / q;
+    if (sx < -rr || sx > lw + rr || sy2 < -rr || sy2 > lh + rr) return;
+    L.globalAlpha = Math.max(0, Math.min(1, a));
+    L.drawImage(sprite, sx - rr, sy2 - rr * squash, rr * 2, rr * 2 * squash);
+  };
+  for (const lamp of mapLamps) pool(mapLight.warm, lamp.x, lamp.y - 6, 84, 0.85 * mapFlicker(lamp.p));
+  for (const lamp of mapGateLamps) pool(mapLight.warm, lamp.x, lamp.y + 6, 70, 0.7 * mapFlicker(lamp.p));
+  for (const win of mapWindows) pool(mapLight.warm, win.x, win.y + 30, win.door ? 70 : 44, (win.door ? 0.55 : 0.4) * mapFlicker(win.p), 0.6);
+  pool(mapLight.cool, hero.x, hero.y - 14, 104, 0.62, 0.8);
+  if (gateBoss) pool(mapLight.cool, gateBoss.x, gateBoss.y - 60, 150, 0.4, 0.85);
+  for (const e of enemies) if (e.boss && !e.gateBoss) pool(mapLight.cool, e.x, e.y - 12, 50, 0.25);
+  L.globalAlpha = 1;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalCompositeOperation = "multiply";
+  ctx.drawImage(mapLight.canvas, 0, 0, lw, lh, 0, 0, lw * q, lh * q);
+  // 燈芯的光暈（加亮，比環境光更亮的部分）。
+  ctx.globalCompositeOperation = "lighter";
+  const halo = (x, y, r, a) => {
+    const sx = x - left, sy3 = y - top;
+    if (sx < -r || sx > width + r || sy3 < -r || sy3 > height + r) return;
+    ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.drawImage(mapLight.warm, sx - r, sy3 - r, r * 2, r * 2);
+  };
+  for (const lamp of mapLamps) halo(lamp.x, lamp.y - 24, 13, 0.36 * mapFlicker(lamp.p + 1));
+  for (const lamp of mapGateLamps) halo(lamp.x, lamp.y, 15, 0.4 * mapFlicker(lamp.p + 1));
+  for (const win of mapWindows) halo(win.x, win.y, win.door ? 26 : 16, 0.16 * mapFlicker(win.p + 2));
+  // 曙光的斜射光帶：從東北方林間透進來，緩慢明滅。
+  for (let i = 0; i < 3; i++) {
+    const base = ((i * 173 - left * 0.35) % (width + 160) + width + 160) % (width + 160) - 40;
+    const breathe = 0.6 + 0.4 * Math.sin(elapsed * (0.31 + i * 0.07) + i * 2.1);
+    const span = 22 + i * 14;
+    const gr = ctx.createLinearGradient(base, 0, base - height * 0.55, height);
+    gr.addColorStop(0, `rgba(255,178,140,${0.075 * breathe})`);
+    gr.addColorStop(1, "rgba(255,178,140,0)");
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.moveTo(base, 0); ctx.lineTo(base + span, 0);
+    ctx.lineTo(base + span - height * 0.55, height); ctx.lineTo(base - height * 0.55, height);
+    ctx.fill();
+  }
+  // 低矮的晨霧：跟著世界座標慢慢往西飄。
+  ctx.globalCompositeOperation = "screen";
+  for (let i = 0; i < 5; i++) {
+    const wx = ((i * 331 - elapsed * (5 + i)) % 1400 + 1400) % 1400 - 700;
+    const wy = 120 + ((i * 257) % 1200);
+    const sx = wx - left, sy4 = wy - top;
+    if (sx < -200 || sx > width + 200 || sy4 < -80 || sy4 > height + 80) continue;
+    ctx.globalAlpha = 0.11 + 0.04 * Math.sin(elapsed * 0.5 + i);
+    ctx.drawImage(mapLight.mist, sx - 170, sy4 - 50, 340, 100);
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.drawImage(mapLight.vignette, 0, 0, width, height);
+  ctx.restore();
+}
+// ===== 曙光地圖區塊結束 =====
+
 function render() {
   const shake = screenShake > 0 ? screenShake * 14 : 0;
   const left = Math.round(hero.x + meilingCam.x - width / 2 + (Math.random() - 0.5) * shake);
   const top = Math.round(hero.y + meilingCam.y - height / 2 + (Math.random() - 0.5) * shake);
+  if (!classicMap) drawMansionGround(left, top);
+  else {
   const tiles = ["#242432", "#262534", "#292737", "#252631"];
   for (let gy = Math.floor(top / tileSize); gy <= Math.floor((top + height) / tileSize); gy++) {
     for (let gx = Math.floor(left / tileSize); gx <= Math.floor((left + width) / tileSize); gx++) {
@@ -1670,9 +2103,12 @@ function render() {
       rect(x + 4, y + 7, 3, 1, road ? "#514252" : "#413447");
     }
   }
+  }
   drawGate(left, top);
+  if (!classicMap) drawDawnShadows(left, top);
   drawMeilingFx(left, top, "under");
   const draws = [];
+  if (!classicMap) addMapProps(left, top, draws);
   for (let cy = Math.floor((top - 26) / chunkSize); cy <= Math.floor((top + height + 26) / chunkSize); cy++) {
     for (let cx = Math.floor((left - 26) / chunkSize); cx <= Math.floor((left + width + 26) / chunkSize); cx++) {
       for (const prop of chunk(cx, cy)) {
@@ -1685,6 +2121,7 @@ function render() {
   draws.push({ y: hero.y, draw: () => runner(hero.x - left, hero.y - top) });
   draws.sort((a, b) => a.y - b.y);
   for (const item of draws) item.draw();
+  if (!classicMap) drawDawnLight(left, top);
   drawEyeDrop(left, top);
   for (const drop of drops) {
     const x = drop.x - left;
@@ -1708,6 +2145,13 @@ function render() {
     const y = Math.round(k.y - top - 10);
     if (k.orb) {
       drawMeilingShot({ kind: "orb", radius: 5 + Math.min(4, k.level / 2), friendly: true }, x, y);
+      continue;
+    }
+    if (k.lunar) {
+      for (let i = 5; i >= 0; i--) {
+        rect(Math.round(x-i*k.dx)-1, Math.round(y-i*k.dy)-1, 3, 3, i>2 ? "#c73d70" : "#ff95ac");
+      }
+      rect(x, y, 2, 2, "#fff2ec");
       continue;
     }
     if (k.petal) {
@@ -1794,6 +2238,7 @@ function render() {
   }
   drawUltimateFx(left, top);
   if (hero.frozen > 0 || bossStop > 0) drawTimeStop(left, top);
+  if (showHitbox) drawHitboxes(left, top);
   drawSpellCaption();
 }
 
@@ -1838,6 +2283,7 @@ function updateKeystones(dt) {
     stone.age += dt;
     if (stone.landed || stone.age < stone.fallTime) continue;
     stone.landed = true;
+    sfx("stone");
     const duration = 0.21;
     sweeps.push({ x: stone.x, y: stone.y, angle: 0, range: stone.range,
       halfArc: Math.PI, duration, life: duration, earth: true });
@@ -1900,7 +2346,7 @@ function drawBladeSweep(sweep, x, y, progress) {
   ctx.closePath();
   ctx.clip();
   ctx.globalAlpha = Math.min(1, (1 - progress) * 3);
-  ctx.fillStyle = fire ? "#ff596334" : style === "rainbow" ? "#ffd6e830" : "#c3e8f130";
+  ctx.fillStyle = fire ? "#ff59631a" : style === "rainbow" ? "#ffd6e830" : "#c3e8f130";
   ctx.fill();
 
   if (!fire) {
@@ -1928,24 +2374,49 @@ function drawBladeSweep(sweep, x, y, progress) {
     }
   } else {
     const spin = halfArc === Math.PI;
-    const steps = spin ? 80 : 36;
-    const head = Math.min(1, 0.14 + progress * (spin ? 1.9 : 2.8));
-    const tail = Math.max(0, (progress-0.60)*1.9);
-    const point = (a, r) => ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
-    for (const [depth, color] of [[0.28,"#ad2747"],[0.18,"#f24b3d"],[0.09,"#ffa640"],[0.032,"#fff3ba"]]) {
+    // A moving crescent: the tip leads, the belly opens on contact, then the heel catches up.
+    const swing = Math.min(1, progress / 0.78);
+    const head = 0.1 + 0.9 * swing * (2 - swing);
+    const tail = Math.max(0, head - (spin ? 0.46 : 0.86) * (1 - progress * progress));
+    const sweepAngle = 2 * halfArc;
+    const from = (spin ? angle : start) + tail * sweepAngle;
+    const span = (head - tail) * sweepAngle;
+    const steps = Math.max(12, Math.ceil(span * range / 3));
+    const thickness = (spin ? 0.30 : 0.36) * Math.sin(Math.PI * (0.15 + 0.85*progress));
+    const colors = progress < 0.70 ? ["#ae2949","#ff7444","#fff1b7"] : ["#842545","#c64350","#f29465"];
+    for (const [layer, depth] of [1,0.65,0.23].entries()) {
       ctx.beginPath();
       for (let i=0; i<=steps; i++) {
-        const t = tail + (head-tail)*i/steps;
-        point((spin ? angle : start) + 2*halfArc*t,range);
+        const t = i/steps, a = from + span*t;
+        ctx.lineTo(Math.cos(a)*range, Math.sin(a)*range);
       }
       for (let i=steps; i>=0; i--) {
-        const u = i/steps, t = tail + (head-tail)*u;
-        const tongue = 0.65 + 0.35*Math.cos(t*(spin ? 7 : 3)*2*Math.PI - progress*5);
-        point((spin ? angle : start) + 2*halfArc*t,range*(1-depth*tongue*Math.sin(Math.PI*u)));
+        const t = i/steps, a = from + span*t;
+        const belly = Math.sin(Math.PI*t)**0.85 * (0.72+0.48*t);
+        const radius = range*(1-depth*thickness*belly);
+        ctx.lineTo(Math.cos(a)*radius, Math.sin(a)*radius);
       }
       ctx.closePath();
-      ctx.fillStyle = color;
+      ctx.fillStyle = colors[layer];
       ctx.fill();
+    }
+    // 緋想之劍：從劍柄伸到判定半徑，劍尖就是月牙前端。等級升降時劍長與月牙一起伸縮。
+    if (progress < 0.8) {
+      const a = from + span, root = Math.min(range * 0.18, 12);
+      const cs = Math.cos(a), sn = Math.sin(a), nx = -sn, ny = cs;
+      ctx.globalAlpha = Math.min(1, (1 - progress) * 3) * Math.min(1, (0.8 - progress) / 0.25);
+      for (const [w, color] of [[0.075, "#ae2949"], [0.045, "#ff7444"], [0.018, "#fff1b7"]]) {
+        const half = Math.max(1, range * w);
+        ctx.beginPath();
+        ctx.moveTo(cs*root + nx*half*0.4, sn*root + ny*half*0.4);
+        ctx.lineTo(cs*range*0.62 + nx*half, sn*range*0.62 + ny*half);
+        ctx.lineTo(cs*range, sn*range);
+        ctx.lineTo(cs*range*0.62 - nx*half, sn*range*0.62 - ny*half);
+        ctx.lineTo(cs*root - nx*half*0.4, sn*root - ny*half*0.4);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -1968,6 +2439,9 @@ function nearestEnemy() {
 function hitEnemy(enemy, damage, silver = false) {
   if (enemy.hp <= 0) return;
   enemy.hp -= damage;
+  if (enemy.hp <= 0) sfx(enemy.gateBoss ? "explode" : "death");
+  else if (silver === "flame" || silver === "finish" || silver === "cut" || silver === "backhand") sfx("hit_metal");
+  else sfx(silver === "rainbow" ? "hit" : (silver ? "hit_metal" : "hit"));
   if (silver === "flame") {
     // 天子的劍氣命中：橘色星形閃光與火星。
     sparks.push({ x:enemy.x, y:enemy.y, dx:0, dy:0, life:0.18, size: enemy.hp <= 0 ? 17 : 10, color:"#fff3c4", tint:["#ff7a3d","255,150,80"] });
@@ -2008,19 +2482,20 @@ function hitEnemy(enemy, damage, silver = false) {
   if (Math.random() < 0.08) drops.push({ x: enemy.x + 7, y: enemy.y, heart: true });
 }
 
-function projectile(angle, distance, stats, target = null, origin = hero, bounces = null) {
+function projectile(angle, distance, stats, target = null, origin = hero, bounces = null, lunar = false) {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const handle = Math.random() < 0.5 ? "#742e42" : "#245545";
   const speed = bounces !== null ? 480 : target ? 205 : 330;
   knives.push({ x: origin.x, y: origin.y, bounces, dx, dy, life: distance / speed, distance, remaining: distance,
     speed, damage: stats.damage, remainingHits: bounces !== null ? Infinity : 1 + stats.pierce, hit: new Set(), handle,
-    homing: Boolean(target), target });
+    homing: Boolean(target), target, lunar });
 }
 
 function gripOrigin(clip, stage, angle) {
   const row = (Math.round(angle / (Math.PI / 4)) + 8) % 8;
-  const [sx, sy] = spritePoses.grips[clip][row][stage];
+  const grips = clip === "lunar" ? reisenPoses.grips : spritePoses.grips[clip];
+  const [sx, sy] = grips[row][stage];
   const bob = hero.walking ? Number(Math.floor(hero.stridePhase * 8) % 4 < 2) : 0;
   // Combat points are located at the feet. Knife artwork is drawn 10 px higher.
   return {x: Math.round(hero.x)-30 + sx*60/96, y: Math.round(hero.y)-53 + sy*60/96 + bob + 10};
@@ -2113,6 +2588,7 @@ function comboHit(weapon, angle, stage) {
   const origin = gripOrigin("fan", stage, angle);
   const reach = stage === 2 ? finisherRange(stats.range) : stats.range;
   bladeHit(angle, reach, weapons.fan.halfArc, stats.damage, ["cut","backhand","finish"][stage], 0.23, origin);
+  sfx("slash");
   if (stage === 2 && weapon.id === "mirror") {
     const distance = (weapon.level+2) * Math.hypot(width,height);
     projectile(angle,distance,stats,null,origin,weapon.level);
@@ -2130,15 +2606,16 @@ function strike(weapon, angle) {
     return;
   }
   if (spec.kind === "bolt") {
-    const origin = gripOrigin("knife",0,angle);
+    const origin = gripOrigin(id,0,angle);
     const aim = weapon.target;
     const shot = aim ? Math.atan2(aim.y-origin.y, aim.x-origin.x) : angle;
-    projectile(shot, range, stats, null, origin);
+    projectile(shot, range, stats, null, origin, null, id === "lunar");
+    sfx(id === "lunar" ? "shoot" : "knife");
     return;
   }
   if (spec.kind === "talisman") {
     const { target, distance } = nearestEnemy();
-    if (target && distance <= range) projectile(angle, range, stats, target);
+    if (target && distance <= range) { projectile(angle, range, stats, target); sfx("shoot"); }
     return;
   }
   if (spec.kind === "combo") {
@@ -2150,6 +2627,7 @@ function strike(weapon, angle) {
     const aim = target ? Math.atan2(target.y - hero.y, target.x - hero.x) : angle;
     hero.attackAngle = hero.angle = aim;
     hero.dash = { angle: aim, left: range, speed: range / 0.12, hit: new Set(), damage: stats.damage, level };
+    sfx("dash");
     return;
   }
   if (spec.kind === "orb") {
@@ -2158,18 +2636,20 @@ function strike(weapon, angle) {
     knives.push({ x: hero.x, y: hero.y, dx: Math.cos(aim), dy: Math.sin(aim), bounces: null, speed: 95, distance: range,
       remaining: range, life: range / 95, damage: stats.damage, remainingHits: Infinity, hit: new Set(), handle: "#000",
       homing: false, target: null, orb: true, level });
+    sfx("orb");
     return;
   }
   const halfArc = spec.halfArc ?? Math.PI;
   const duration = id === "longSword" ? 0.31 : 0.18;
   const style = spec.style ?? "flame";
   bladeHit(angle, range, halfArc, stats.damage, style, duration);
+  sfx(style === "rainbow" ? "kick" : "slash");
   if (style === "flame" && sparks.length < 400) {
     // 劍氣外緣飛出的火星。
     for (let i = 0; i < (halfArc === Math.PI ? 12 : 6); i++) {
       const a = angle - halfArc + 2 * halfArc * (i + Math.random()) / (halfArc === Math.PI ? 12 : 6);
-      sparks.push({ x: hero.x + Math.cos(a) * range * 0.9, y: hero.y + Math.sin(a) * range * 0.9,
-        dx: Math.cos(a) * 40, dy: Math.sin(a) * 40 - 25, life: 0.25 + Math.random() * 0.15, color: i % 2 ? "#ffb347" : "#fff3c4" });
+      sparks.push({ x: hero.x + Math.cos(a) * range * 0.72, y: hero.y + Math.sin(a) * range * 0.72,
+        dx: -Math.sin(a) * 30, dy: Math.cos(a) * 30 - 12, life: 0.25 + Math.random() * 0.15, color: i % 2 ? "#ffb347" : "#fff3c4" });
     }
   }
 }
@@ -2255,11 +2735,13 @@ function spawnGateBoss(kit = "meiling", stage = 0) {
     volley: 1.1, pattern: 0, flash: 0, downed: 0, move: null, poise: 0, armor: 0,
     spellCooldown: 0, blink: 2.4, strafe: 0, strafeIn: 0.6, idleClock: 0, stride: 0 };
   enemies.push(gateBoss);
+  syncBgm();
 }
 
 function damageHero() {
   if (hero.invulnerable > 0 || hero.guard > 0 || hero.hp <= 0) return;
   hero.hp--;
+  sfx("hurt");
   hero.invulnerable = 0.85;
   hero.hurtFace = 0.35;
   burst(hero.x, hero.y, "#ff8e8b");
@@ -2346,6 +2828,7 @@ function update(dt) {
         if (bossesCleared >= 2) setMode("victory");
         else nextBossAt = elapsed + bossGap;
       }
+      if (mode === "play") syncBgm();
     }
     return;
   }
@@ -2626,6 +3109,13 @@ function showDialogueLine() {
   ui.action.textContent = dialogue.index + 1 === dialogue.lines.length ? "開始戰鬥" : "下一句";
 }
 
+// 紅魔館 BGM：地圖用紅茶館編曲，BOSS 依角色換曲；暫停會暫停音樂，M 鍵靜音。
+function syncBgm() {
+  if (typeof FoglineAudio === "undefined") return;
+  const fighting = gateBoss && gateBoss.hp > 0 && !(gateBoss.downed > 0);
+  FoglineAudio.syncForMode(mode, { kit: fighting ? gateBoss.kit : null });
+}
+
 function setMode(next) {
   mode = next;
   ui.overlay.hidden = next === "play";
@@ -2640,7 +3130,7 @@ function setMode(next) {
   ui.overlay.classList.toggle("intro", next === "intro");
   canvas.classList.toggle("cutIn", next === "intro");
   ui.talkPortrait.hidden = next !== "intro";
-  ui.timeStop.hidden = next === "ready" || next === "codex";
+  ui.timeStop.hidden = next === "ready" || next === "codex" || !ultimates[hero.character];
   updateTimeStopLabel();
   ui.pause.textContent = next === "paused" ? "繼續" : "暫停";
   if (next !== "play") {
@@ -2682,6 +3172,7 @@ function setMode(next) {
     ui.description.textContent = "存活 " + Math.floor(elapsed) + " 秒，擊倒 " + defeats + " 隻殭屍。";
     ui.action.textContent = "再玩一局";
   }
+  syncBgm();
 }
 
 function showInventory(items = hero.weapons) {
@@ -2776,6 +3267,10 @@ const inputKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown
 window.addEventListener("keydown", event => {
   if (event.code === "Escape" && !event.repeat) togglePause();
   if ((event.code === "ShiftLeft" || event.code === "ShiftRight") && !event.repeat) activateTimeStop();
+  if (showHitbox && mode === "play" && !event.repeat && (event.code === "BracketLeft" || event.code === "BracketRight")) {
+    for (const weapon of hero.weapons) weapon.level = Math.max(1, Math.min(10, weapon.level + (event.code === "BracketRight" ? 1 : -1)));
+  }
+  if (!event.repeat && (event.code === "KeyM") && typeof FoglineAudio !== "undefined") FoglineAudio.toggleBgmMute();
   if (mode !== "play" || !inputKeys.has(event.code)) return;
   event.preventDefault();
   keys.add(event.code);
@@ -2835,6 +3330,9 @@ if (quickRoute) {
     grantWeapon(fighters[quickRoute].reward);
     for (const weapon of hero.weapons) weapon.level = 4;
   } else elapsed = 176;
+  if (query.has("evolve")) grantWeapon(fighters[quickRoute].reward);
+  const quickLv = Math.round(Number(query.get("lv")));
+  if (quickLv >= 1) for (const weapon of hero.weapons) weapon.level = Math.min(10, quickLv);
   setMode("play");
 }
 let previous = performance.now();
@@ -2845,4 +3343,7 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => syncBgm());
+else syncBgm();
+
 requestAnimationFrame(frame);

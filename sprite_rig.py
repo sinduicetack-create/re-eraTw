@@ -8,6 +8,7 @@ TURNS = {
     "knife": (3,-27,-16,22,29,10), "fan": (-29,32,21,-33,6,0),
     "sword": (-8,-35,-58,-9,47,12), "longSword": (-8,-44,-83,2,132,291),
     "pulse": (5,-12,-18,9,18,5), "bolt": (0,-18,-12,14,22,6),
+    "lunar": (-6,-23,-12,9,15,1),
 }
 WEIGHT = ((0,0,0),(-2,-1,-3),(-1,1,-2),(3,4,-3),(4,3,-4),(1,1,-1))
 # Both hands ride the same hilt. Local +y is forward, +z is up.
@@ -16,8 +17,8 @@ SWORD_GRIP = {
     "longSword": ((5,7,41),(5,6,48),(4,5,53),(3,8,50),(3,9,45),(4,7,42)),
 }
 SWORD_EDGE = {
-    "sword": ((.68,.26,.68),(.65,-.48,.58),(.36,-.63,.70),(.16,.97,-.20),(-.67,.64,-.34),(.38,.48,.70)),
-    "longSword": ((.68,.26,.68),(.76,-.43,.43),(.52,-.68,.50),(.48,.82,.16),(.78,.60,-.12),(.51,.53,.58)),
+    "sword": ((.50,.83,-.23),(.65,-.48,.58),(.36,-.63,.70),(.16,.97,-.20),(-.67,.64,-.34),(.55,.78,-.12)),
+    "longSword": ((.50,.83,-.23),(.76,-.43,.43),(.52,-.68,.50),(.48,.82,.16),(.78,.60,-.12),(.55,.78,-.12)),
 }
 THROW = ((8,2,31),(9,2,51),(10,5,50),(6,16,46),(3,15,43),(8,3,32))
 RIGHT_CUT = ((8,2,31),(-4,13,39),(5,6,38),(9,3,42),(4,19,44),(8,2,31))
@@ -107,6 +108,8 @@ class Pose:
                 wrist = (side*x,y,z)
             elif weapon=="fan":
                 wrist = RIGHT_CUT[key] if side==1 else LEFT_CUT[key]
+            elif weapon=="lunar":
+                wrist = ((8,5,38),(5,7,44),(4,11,47),(4,18,47),(5,16,49),(8,6,41))[key] if side==1 else (-8,-1,34)
             elif weapon=="knife":
                 wrist = THROW[key] if side==1 else (-3,8+(key in (2,3)),47+int(key==1))
             else:
@@ -115,7 +118,7 @@ class Pose:
             wrist = np.array(wrist,dtype=float)
             if gait in ("walk","run"):
                 arm_swing = math.cos(2*math.pi*cycle)
-                if weapon=="knife":
+                if weapon in ("knife", "lunar"):
                     wrist += (0, -side*arm_swing*(5 if gait=="run" else 3), 2 if gait=="run" else 0)
                 else:
                     # Both sword hands move on one grip.
