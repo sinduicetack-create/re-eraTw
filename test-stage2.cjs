@@ -40,8 +40,8 @@ game.joyJson = JSON.stringify(joy);
 vm.runInContext(`{
   const joy = JSON.parse(joyJson);
   // 關卡資料
-  assert.equal(stages.length, 2);
-  assert.deepEqual(stages.map(s => s.id), ["mansion", "bamboo"]);
+  assert.equal(stages.length, 3);
+  assert.deepEqual(stages.map(s => s.id), ["mansion", "bamboo", "bhavaagra"]);
   assert.equal(stages[1].title, "清晨的竹林兔子大發生");
   assert.deepEqual([...stages[1].bosses.default], ["tewi", "reisen"]);
   for (const kit of ["tewi", "reisen"]) {
@@ -203,7 +203,7 @@ vm.runInContext(`{
   hitEnemy(gateBoss, gateBoss.hp); update(1.16);
   assert.equal(mode, "victory");
   assert.equal(ui.headline.textContent, "第二關・清晨的竹林兔子大發生・通關");
-  assert(!canAdvanceStage());
+  assert(canAdvanceStage()); // stage 3 now follows
   ui.action.onclick();
   assert(endless);
   defeats = nextMeilingAt; update(1 / 60);

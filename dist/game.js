@@ -177,6 +177,7 @@ function reset(character = "sakuya") {
   drops = [];
   sweeps = [];
   fallingStones = [];
+  rogueFx = [];
   hostileShots = [];
   gateBoss = null;
   meilingFx = [];
@@ -232,7 +233,7 @@ function chunk(x, y) {
       const px = x * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 1) * (chunkSize - 24));
       const py = y * chunkSize + 12 + Math.floor(hash(x, y, i * 3 + 2) * (chunkSize - 24));
       if (py < 63 || py >= arena.bottom || px < arena.left || px >= arena.right) continue;
-      if (stageMap() === "bamboo" ? !bambooClear(px, py) : !classicMap && !mapClear(px, py)) continue;
+      if (stageMap() === "sky" ? !skyClear(px, py) : stageMap() === "bamboo" ? !bambooClear(px, py) : !classicMap && !mapClear(px, py)) continue;
       const kind = Math.floor(hash(x, y, i * 3 + 3) * 5);
       props.push({ x: px, y: py, kind, id: key + ":" + i, maxHp: [4, 1][kind] ?? 0 });
     }
@@ -267,6 +268,7 @@ function hitPlant(prop, damage) {
 
 function scenery(prop, x, y) {
   if (stageMap() === "bamboo") { bambooScenery(prop, x, y); return; }
+  if (stageMap() === "sky") { skyScenery(prop, x, y); return; }
   const hp = plantHealth.get(prop.id) ?? prop.maxHp;
   if (prop.kind === 0 && hp === 0) {
     rect(x-5,y-2,10,4,"#483c41");
@@ -364,6 +366,7 @@ function runner(x, y) {
 }
 
 function zombie(e, x, y) {
+  if (e.obstacle) { drawRogueObstacle(e, x, y); return; }
   if (e.gateBoss) {
     if (e.lift > 0) { ctx.fillStyle = "#15201a66"; ctx.beginPath(); ctx.ellipse(Math.round(x), Math.round(y), 26, 7, 0, 0, Math.PI * 2); ctx.fill(); }
     drawGateBoss(e, x, y - (e.lift || 0));
@@ -381,6 +384,7 @@ function zombie(e, x, y) {
     return;
   }
   if (e.rabbit) { drawRabbit(e, x, y); return; }
+  if (e.fairy) { drawGardenFairy(e, x, y); return; }
   const stride = Math.floor(elapsed * 7 + e.phase) % 2;
   const bite = e.windup > 0 || e.snap > 0;
   const face = Math.cos(e.angle) < 0 ? -1 : 1;
@@ -396,8 +400,29 @@ function zombie(e, x, y) {
   if (e.snap > 0) rect(x + face * 9, y - 11, 3, 2, "#ffc58a");
 }
 
+function drawGardenFairy(enemy, x, y) {
+  const beat = Math.sin(elapsed * 16 + enemy.phase);
+  const bob = Math.round(2 * Math.sin(elapsed * 6 + enemy.phase));
+  rect(x - 6, y, 12, 2, "#211c31");
+  y += bob - 6;
+  const wing = beat > 0 ? 7 : 4;
+  for (const side of [-1, 1]) {
+    const edge = side < 0 ? x - 4 - wing : x + 4;
+    rect(edge, y - 12, wing, 5, "#344e69");
+    rect(edge + 1, y - 13, wing - 1, 4, "#9cdddf");
+    rect(edge + 1, y - 13, 2, 2, "#ecf8ee");
+  }
+  rect(x - 4, y - 16, 8, 8, "#45334d");
+  rect(x - 3, y - 15, 6, 3, "#ce956a");
+  rect(x - 2, y - 12, 5, 4, "#f6c6ab");
+  rect(x + (Math.cos(enemy.angle) < 0 ? -2 : 1), y - 11, 1, 1, "#432a49");
+  rect(x - 3, y - 8, 6, 4, "#b5a3d8");
+  rect(x - 4, y - 4, 8, 3, enemy.windup > 0 ? "#ffe0a4" : "#8778ad");
+}
+
 function drawGate(left, top) {
   const y = -top;
+  if (y < -2 || y > height + 65) return;
   const first = Math.max(arena.left, Math.floor(left / 24) * 24);
   const last = Math.min(arena.right, left + width + 24);
   for (let x = first; x < last; x += 24) {
@@ -406,15 +431,27 @@ function drawGate(left, top) {
     rect(x - left, y - 29, 24, 5, "#7a4351");
     rect(x - left + 3, y - 19, 18, 2, "#684251");
     rect(x - left + 6, y - 9, 16, 1, "#322435");
+    for (let course = 0; course < 3; course++) {
+      const joint = x - left + (course % 2 ? 15 : 7);
+      rect(joint, y - 23 + course * 8, 1, 6, "#382536");
+      rect(x - left + 1, y - 22 + course * 8, 5, 1, "#895569");
+    }
   }
   for (const x of [-72, 59]) {
     rect(x - left, y - 39, 13, 40, "#693b4d");
     rect(x - left - 3, y - 40, 19, 6, "#b56c64");
     rect(x - left + 4, y - 28, 5, 6, "#ffd18b");
+    rect(x - left + 2, y - 31, 9, 2, "#312838");
+    rect(x - left + 2, y - 21, 9, 2, "#312838");
+    rect(x - left + 6, y - 28, 1, 6, "#a66a59");
   }
   rect(-59 - left, y - 39, 118, 7, "#8d4d57");
   rect(-59 - left, y - 32, 118, 32, "#302438");
-  for (let x = -55; x <= 55; x += 10) rect(x - left, y - 30, 3, 30, "#997267");
+  for (let x = -55; x <= 55; x += 10) {
+    rect(x - left, y - 30, 3, 30, "#674c58");
+    rect(x - left, y - 30, 1, 29, "#b98c7a");
+    rect(x - left - 1, y - 27, 5, 2, "#c39781");
+  }
   rect(-59 - left, y - 15, 118, 3, "#76545b");
   rect(-4 - left, y - 16, 8, 8, "#dd9e62");
   if (y > -42 && y < height + 42) {
@@ -591,6 +628,7 @@ function startMeilingMove(enemy, name) {
   if (name === "square") { announce("square", 2.4); enemy.move.hold = 1.35; }
   if (name === "doll") { announce("doll", 2.4); enemy.move.hold = 0.9; enemy.wave = 0; enemy.emit = 0; }
   if (enemy.kit === "tewi" || enemy.kit === "reisen") stage2Start(enemy, name);
+  if (enemy.kit === "rogue") rogueStart(enemy, name);
   if (name === "hurt") {
     enemy.armor = 3.2;
     enemy.poise = 0;
@@ -725,7 +763,7 @@ function updateGateBoss(enemy, dt) {
     if (entered && frame.key === 0) meilingFx.push({ kind: "label", text: "！？", x: enemy.x, y: enemy.y - meilingFeet + 6, age: 0, life: 0.6 });
     return;
   }
-  const act = { meiling: meilingAct, tenshi: tenshiAct, sakuya: sakuyaAct, tewi: tewiAct, reisen: reisenAct }[enemy.kit];
+  const act = { meiling: meilingAct, tenshi: tenshiAct, sakuya: sakuyaAct, tewi: tewiAct, reisen: reisenAct, rogue: rogueAct }[enemy.kit];
   act(enemy, move, frame, entered, dt, { dx, dy, distance, toHero });
 }
 
@@ -963,6 +1001,7 @@ function meilingRow(angle) {
 }
 
 function drawGateBoss(enemy, x, y) {
+  if (enemy.kit === "rogue" && typeof TenshiRogue !== "undefined") { drawRogueBoss(enemy, x, y); return; }
   const kit = bossKits[enemy.kit ?? "meiling"];
   const art = loadBossArt(enemy.kit ?? "meiling");
   const { atlas, movement, blink } = art;
@@ -1529,7 +1568,7 @@ function enterStage(index) {
   routeStage = bossesCleared = endlessTurn = 0;
   endless = false;
   nextBossAt = nextMeilingAt = Infinity;
-  enemies = []; knives = []; drops = []; sweeps = []; fallingStones = []; hostileShots = []; sparks = []; meilingFx = []; stage2Fx = [];
+  enemies = []; knives = []; drops = []; sweeps = []; fallingStones = []; rogueFx = []; hostileShots = []; sparks = []; meilingFx = []; stage2Fx = [];
   gateBoss = null; spellCaption = null; dialogue = null; cine = null;
   bossStop = screenShake = 0;
   meilingCam.x = meilingCam.y = 0;
@@ -2227,6 +2266,519 @@ function drawBambooLight(left, top) {
   ctx.restore();
 }
 // ===== 第二關區塊結束 =====
+
+// ===== 第三關區塊（有頂天）=====
+// 地圖、道具與光影全部程式繪製（無外部圖檔）。關底 BOSS「俠盜天子」使用 assets/tenshi-rogue.js 的疊層精靈，兩倍體型。
+stages.push({ id: "bhavaagra", name: "第三關", title: "有頂天", map: "sky", mob: "mixed", firstAt: 150, gap: 20,
+  // 小怪：第一關殭屍與第二關兔子混雜；中 BOSS 暫用因幡帝。之後再細部變更。
+  bosses: { default: ["tewi", "rogue"] },
+  bgm: "map", // TODO(Joy)：第三關 BGM（有頂天変 編曲待選），暫用第一關曲目。
+  // TODO(Joy)：對白劇本待寫。格式同第二關：talks: { <主角 id>: { tewi: [[說話者, 表情, 台詞], ...], rogue: [...] } }
+  talks: {} });
+Object.assign(bossNames, { rogue: "比那名居天子" }); // TODO(Joy)：BOSS 稱號待定。
+const rogueScale = 2;
+const roguePalette = ["#fff6e0", "#ffd36b", "#ff9a5c", "#ff6f91", "#c58bff", "#7fd6ff", "#9fffc8"];
+let rogueFx = [];
+Object.assign(bossKits, {
+  rogue: {
+    title: "比那名居天子", hp: 260, opener: "rsmash", // TODO(Joy)：血條稱號待定。
+    moves: {
+      // 6 段：0-1 預備（預兆）、2-3 出招、4-5 收招。
+      rslash: [0.30, 0.34, 0.045, 0.12, 0.24, 0.26],
+      rsmash: [0.22, 0.22, 0.44, 0.06, 0.40, 0.32],
+      rride: [0.42, 0.80, 0.045, 0.12, 0.24, 0.30],
+      hurt: [0.16, 0.24, 0.40, 0.20, 0.18, 0.26]
+    },
+    column() { return 0; },
+    idle() { return 0; },
+    pick(enemy, distance) {
+      return distance < 125 ? { rslash: 4, rsmash: 1.4, rride: 1 } :
+        distance < 230 ? { rslash: 1.2, rride: 3, rsmash: 2 } : { rride: 3, rsmash: 2.5 };
+    },
+    spells: ["rsmash"]
+  }
+});
+// 招式影格：BOSS 的 6 段時間對應到疊層精靈動畫的毫秒區間。
+const rogueClips = {
+  rslash: { anim: "sword", weapon: "sword", ranges: [[0, 110], [110, 180], [180, 210], [210, 290], [290, 360], [360, 410]] },
+  rsmash: { anim: "smash", weapon: "pulse", ranges: [[0, 70], [70, 140], [140, 300], [300, 340], [340, 530], [530, 620]] },
+  rride: { anim: "ridesword", weapon: "sword", ride: [0, 1], ranges: [[0, 0], [0, 0], [180, 210], [210, 290], [290, 360], [360, 410]] }
+};
+function roguePhase2(enemy) { return enemy.hp <= enemy.maxHp / 2; }
+function rogueBody(enemy) {
+  // 給疊層精靈用的假主角物件（欄位同 hero）。
+  if (!enemy.body) enemy.body = { character: "tenshi", x: 0, y: 0, angle: 0, attackAngle: 0, attack: 0, attackDuration: 0,
+    activeWeapon: null, walking: false, gait: "walk", stridePhase: 0, poseClock: 0, flash: 0 };
+  return enemy.body;
+}
+function rogueStart(enemy, name) {
+  if (name === "rsmash") {
+    announce("press", 2.2);
+    const count = roguePhase2(enemy) ? 5 : 3;
+    const fall = 0.22 + 0.22 + 0.44 + 0.06;
+    const spots = [[hero.x, hero.y, 1.25]];
+    const base = Math.random() * Math.PI * 2;
+    for (let i = 1; i < count; i++) {
+      const a = base + i * Math.PI * 2 / (count - 1), r = 70 + Math.random() * 40;
+      spots.push([hero.x + Math.cos(a) * r, hero.y + Math.sin(a) * r * 0.75, 1.0]);
+    }
+    spots.forEach(([x, y, scale], i) => {
+      x = Math.max(arena.left + 30, Math.min(arena.right - 30, x));
+      y = Math.max(arena.top + 40, Math.min(arena.bottom - 20, y));
+      rogueFx.push({ kind: "keystone", x, y, scale, radius: 32 * scale, age: -i * 0.08, fall, life: fall + 0.1, hit: false });
+    });
+    sfx("dash");
+  }
+  if (name === "rride") {
+    // 乘要石滑到主角側面，再以浮空劍橫掃。
+    const side = Math.random() < 0.5 ? -1 : 1, a = Math.atan2(hero.y - enemy.y, hero.x - enemy.x) + side * Math.PI / 2;
+    const tx = Math.max(arena.left + 40, Math.min(arena.right - 40, hero.x + Math.cos(a) * 95));
+    const ty = Math.max(arena.top + 50, Math.min(arena.bottom - 30, hero.y + Math.sin(a) * 70));
+    enemy.ride = { x0: enemy.x, y0: enemy.y, x1: tx, y1: ty, hit: false };
+    meilingFx.push({ kind: "lane", x: enemy.x, y: enemy.y, angle: Math.atan2(ty - enemy.y, tx - enemy.x), length: Math.hypot(tx - enemy.x, ty - enemy.y) + 30,
+      age: 0, life: 0.42, color: "#ffb347" });
+  }
+  if (name === "rslash") enemy.chain = enemy.chain ?? 0;
+  if (name === "hurt") { enemy.ride = null; enemy.slash = null; }
+}
+function rogueSweep(enemy, range) {
+  const h = rogueBody(enemy);
+  const R = TenshiRogue.sweepSpec(h, "sword", range, rogueScale);
+  // BOSS 的出招段比原動畫慢 1.5 倍：月牙的時間軸同步放慢。
+  R.scale = 1.5; R.live = (TenshiRogue.startMs(R.anim, TenshiRogue.data.anims[R.anim].sweep[1] + 1) - R.t0) * 1.5 / 1000;
+  const life = R.live + 0.14;
+  const sweep = { x: enemy.x, y: enemy.y, owner: enemy, rogue: R, duration: life, life, hit: false };
+  rogueFx.push({ kind: "crescent", sweep, age: 0, life });
+  sfx("dash");
+}
+function rogueAct(enemy, move, frame, entered, dt, { dx, dy, distance, toHero }) {
+  const name = move.name, p2 = roguePhase2(enemy);
+  if (name === "rslash") {
+    if (frame.key <= 1) {
+      // 預兆：扇形警示跟著主角轉，進入出招段才鎖定。
+      const want = toHero, d = Math.atan2(Math.sin(want - enemy.angle), Math.cos(want - enemy.angle));
+      enemy.angle += Math.max(-2.4 * dt, Math.min(2.4 * dt, d));
+      if (entered && frame.key === 0) rogueFx.push({ kind: "sector", enemy, range: 112, half: Math.PI / 3, age: 0, life: 0.64 });
+      if (distance > 70) { enemy.x += dx / distance * 30 * dt; enemy.y += dy / distance * 30 * dt; clampPosition(enemy, 26); }
+    }
+    if (entered && frame.key === 2) {
+      enemy.x += Math.cos(enemy.angle) * 10; enemy.y += Math.sin(enemy.angle) * 7; clampPosition(enemy, 26);
+      rogueSweep(enemy, 112);
+    }
+    if (entered && frame.key === 5 && p2 && enemy.chain < 1) {
+      // 第二階段：連斬一次。
+      enemy.chain++;
+      startMeilingMove(enemy, "rslash");
+      enemy.move.t = 0.12;
+      return;
+    }
+    if (entered && frame.key === 5) enemy.chain = 0;
+  } else if (name === "rsmash") {
+    if (entered && frame.key === 2) rogueFx.push({ kind: "gather", x: enemy.x, y: enemy.y, age: 0, life: 0.44 });
+  } else if (name === "rride") {
+    const ride = enemy.ride;
+    if (!ride) return;
+    if (frame.key === 1) {
+      const t = Math.min(1, frame.local / frame.span), e = t * t * (3 - 2 * t);
+      enemy.x = ride.x0 + (ride.x1 - ride.x0) * e;
+      enemy.y = ride.y0 + (ride.y1 - ride.y0) * e;
+      enemy.angle = Math.atan2(ride.y1 - ride.y0, ride.x1 - ride.x0);
+      if (Math.random() < dt * 30) sparks.push({ x: enemy.x + (Math.random() - 0.5) * 30, y: enemy.y + 4, dx: (Math.random() - 0.5) * 30, dy: -20 - Math.random() * 30, life: 0.35, color: Math.random() < 0.5 ? "#ffd36b" : "#c9b8a4" });
+      if (!ride.hit && Math.hypot(hero.x - enemy.x, (hero.y - enemy.y) / 0.7) < 26) { ride.hit = true; damageHero(); }
+    }
+    if (entered && frame.key === 2) {
+      enemy.angle = toHero;
+      rogueSweep(enemy, p2 ? 128 : 116);
+    }
+  }
+}
+function updateStage3(dt) {
+  if (mode !== "play" || hero.frozen > 0 || bossStop > 0) return;
+  if (gateBoss?.downed > 0 || !(gateBoss?.kit === "rogue" && gateBoss.hp > 0)) {
+    rogueFx = rogueFx.filter(fx => fx.kind === "dust");
+  }
+  for (const fx of rogueFx) {
+    fx.age += dt;
+    if (fx.kind === "crescent") {
+      const s = fx.sweep;
+      s.life -= dt; s.x = s.owner.x; s.y = s.owner.y;
+      if (!s.hit && s.life > 0 && TenshiRogue.inSwept(hero, s)) { s.hit = true; damageHero(); }
+    }
+    if (fx.kind === "keystone" && !fx.hit && fx.age >= fx.fall) {
+      fx.hit = true;
+      screenShake = Math.max(screenShake, 0.22);
+      sfx("explode");
+      meilingFx.push({ kind: "cracks", x: fx.x, y: fx.y, radius: fx.radius * 1.4, age: 0, life: 0.8, seed: Math.random() * 9 });
+      emberBurst(fx.x, fx.y, 8);
+      if (Math.hypot(hero.x - fx.x, (hero.y - fx.y) / 0.7) < fx.radius) damageHero();
+      // 落地的要石留下短暫的障礙物（可打碎）。
+      enemies.push({ obstacle: true, x: fx.x, y: fx.y, scale: fx.scale, hp: 30, maxHp: 30, life: 6.5, age: 0, dying: 0, flash: 0, angle: 0, speed: 0 });
+      pushHeroOut();
+    }
+  }
+  rogueFx = rogueFx.filter(fx => fx.age < fx.life);
+}
+function obstacleRadius(e) { return 24 * e.scale; }
+function pushHeroOut() {
+  for (const e of enemies) {
+    if (!e.obstacle || e.hp <= 0) continue;
+    const rx = obstacleRadius(e), ry = rx * 0.45;
+    const x = hero.x - e.x, y = hero.y - e.y, d = Math.hypot(x / rx, y / ry);
+    if (d < 1) {
+      const k = 1 / Math.max(0.001, d);
+      if (d < 0.05) { hero.y = e.y + ry + 1; continue; }
+      hero.x = e.x + x * k; hero.y = e.y + y * k;
+      clampPosition(hero);
+    }
+  }
+}
+function updateRogueObstacle(e, dt) {
+  e.age += dt; e.flash = Math.max(0, e.flash - dt);
+  e.life -= dt;
+  if (e.life <= 0) { crumbleObstacle(e); e.hp = 0; return; }
+  pushHeroOut();
+}
+function crumbleObstacle(e) {
+  for (let i = 0; i < 10; i++) sparks.push({ x: e.x + (Math.random() - 0.5) * 40 * e.scale, y: e.y - Math.random() * 30 * e.scale,
+    dx: (Math.random() - 0.5) * 90, dy: -30 - Math.random() * 60, life: 0.5, color: i % 3 ? "#9d8f9f" : "#d9cbb8" });
+}
+function hitRogueObstacle(e, damage) {
+  e.hp -= damage; e.flash = 0.12;
+  sfx("hit_metal");
+  if (e.hp <= 0) { crumbleObstacle(e); screenShake = Math.max(screenShake, 0.06); }
+}
+function drawRogueObstacle(e, x, y) {
+  if (typeof TenshiRogue === "undefined") return;
+  TenshiRogue.drawStone(e, e.x - x, e.y - y);
+}
+function drawRogueBoss(enemy, x, y) {
+  const h = rogueBody(enemy), move = enemy.move;
+  // 走路相位：依實際移動距離推進（兩倍體型，步幅也兩倍）。
+  const moved = Math.hypot(enemy.x - (enemy.lastX ?? enemy.x), enemy.y - (enemy.lastY ?? enemy.y));
+  enemy.lastX = enemy.x; enemy.lastY = enemy.y;
+  h.x = enemy.x; h.y = enemy.y; h.angle = enemy.angle; h.attackAngle = enemy.angle; h.poseClock = enemy.idleClock || 0;
+  h.flash = enemy.flash; h.attack = 0; h.activeWeapon = null; h.walking = false; h.gait = "walk";
+  const clip = move && rogueClips[move.name];
+  if (clip) {
+    const key = move.key, frame = meilingMoveFrame(move, enemy);
+    if (clip.ride && clip.ride.includes(key)) {
+      h.walking = true; h.gait = "ride"; h.stridePhase = ((h.stridePhase || 0) + moved / 80 + 0.01) % 1;
+    } else {
+      const [a, b] = clip.ranges[key], u = frame ? Math.min(1, frame.local / frame.span) : 1;
+      const T = TenshiRogue.total(clip.anim), ms = a + (b - a) * u;
+      h.activeWeapon = { id: clip.weapon }; h.attackDuration = T / 1000; h.attack = Math.max(1e-4, (T - ms) / 1000);
+      if (clip.anim === "ridesword") { h.walking = true; h.gait = "ride"; }
+    }
+  } else if (enemy.walking) {
+    h.walking = true; h.stridePhase = ((h.stridePhase || 0) + moved / 96) % 1;
+  }
+  const downed = enemy.downed > 0;
+  TenshiRogue.setAlpha(downed ? Math.max(0.15, enemy.downed / 1.15) : 1);
+  TenshiRogue.drawHero(ctx, h, x, y + (downed ? Math.round((1 - enemy.downed / 1.15) * 6) : 0), rogueScale);
+  TenshiRogue.setAlpha(1);
+}
+function drawRogueFx(left, top, layer) {
+  for (const fx of rogueFx) {
+    const t = fx.age;
+    if (t < 0) continue;
+    if (layer === "under" && fx.kind === "keystone") {
+      const x = fx.x - left, y = fx.y - top, k = Math.min(1, t / fx.fall);
+      ctx.save();
+      ctx.globalAlpha = 0.18 + 0.32 * k;
+      ctx.fillStyle = "#ff4a5a";
+      ctx.beginPath(); ctx.ellipse(x, y, fx.radius * k, fx.radius * 0.7 * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.85; ctx.strokeStyle = Math.floor(t * 10) % 2 ? "#fff0a8" : "#ff6f6f"; ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.ellipse(x, y, fx.radius, fx.radius * 0.7, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (layer === "under" && fx.kind === "sector") {
+      const e = fx.enemy, x = e.x - left, y = e.y - top, k = Math.min(1, t / fx.life);
+      ctx.save();
+      ctx.translate(x, y); ctx.scale(1, 0.7);
+      ctx.globalAlpha = 0.14 + 0.22 * k; ctx.fillStyle = "#ff8a3d";
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, fx.range * k, e.angle - fx.half, e.angle + fx.half); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 0.8; ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, fx.range, e.angle - fx.half, e.angle + fx.half); ctx.closePath(); ctx.stroke();
+      ctx.restore();
+    }
+    if (layer === "over" && fx.kind === "keystone") {
+      const fallTime = 0.32;
+      TenshiRogue.drawFalling({ rogue: true, x: fx.x, y: fx.y, age: t - (fx.fall - fallTime), fallTime, scale: fx.scale, landed: false }, left, top);
+    }
+    if (layer === "over" && fx.kind === "crescent") {
+      const s = fx.sweep;
+      TenshiRogue.drawCrescent(ctx, s, s.x - left, s.y - top, Math.min(1, 1 - s.life / s.duration));
+    }
+    if (layer === "over" && fx.kind === "gather") {
+      const x = fx.x - left, y = fx.y - top - 60, k = t / fx.life;
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.9 + t * 4, r = 50 * (1 - k);
+        ctx.fillStyle = roguePalette[i % roguePalette.length];
+        ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r * 0.6), 2, 2);
+      }
+      ctx.restore();
+    }
+  }
+}
+
+// ---- 有頂天地圖 ----
+const skyBake = { canvas: null, x0: -704, y0: -340, w: 1408, h: 1750 };
+const skyLagoons = [[-310, 780, 120, 78], [300, 470, 104, 66], [-250, 250, 80, 52], [330, 1040, 86, 56]];
+function skyPathX(wy) { return 70 * Math.sin(wy / 230) + 24 * Math.sin(wy / 80 + 0.7); }
+function skyEdgeNoise(wx, wy) { return 0.5 + 0.3 * Math.sin(wx / 47 + wy / 91) + 0.2 * Math.sin(wx / 23 - wy / 37 + 1.7); }
+// 地面分區：0 天界草地、1 石板小徑、2 小徑邊、3 山頂要石廣場、4 雲海、5 浮岩崖邊
+// 雲海上的小浮島（純裝飾，多在場地外）。
+const skyIslets = [[-650, 300, 44, 22], [655, 700, 52, 26], [-660, 1080, 38, 20], [630, 140, 30, 15], [-90, -70, 70, 24], [200, -120, 34, 14], [660, 1240, 40, 18], [-640, 640, 26, 12], [-300, 1380, 46, 18]];
+function skyZone(wx, wy) {
+  for (const [cx, cy, rx, ry] of skyIslets) {
+    const d = Math.hypot((wx - cx) / rx, (wy - cy) / ry) - 0.1 * skyEdgeNoise(wx * 2, wy * 2);
+    if (d < 0.82) return 0;
+    if (d < 1) return 5;
+  }
+  if (wx < arena.left || wx >= arena.right || wy < arena.top || wy >= arena.bottom) return 4;
+  const e = Math.min(wx - arena.left, arena.right - wx, wy - arena.top + 10, arena.bottom - wy), n = skyEdgeNoise(wx, wy);
+  if (e < 26 + 34 * n) return 4;
+  if (e < 36 + 34 * n) return 5;
+  for (const [cx, cy, rx, ry] of skyLagoons) {
+    const d = Math.hypot((wx - cx) / rx, (wy - cy) / ry) - 0.12 * skyEdgeNoise(wy, wx);
+    if (d < 0.86) return 4;
+    if (d < 1) return 5;
+  }
+  if (Math.hypot(wx, (wy - 250) * 1.2) < 135) return 3;
+  const off = Math.abs(wx - skyPathX(wy));
+  if (wy > 250 && off < 18) return 1;
+  if (wy > 250 && off < 23) return 2;
+  return 0;
+}
+function skyClear(x, y) {
+  return skyZone(x, y) === 0 && Math.abs(x - skyPathX(y)) > 34 && Math.hypot(x, (y - 250) * 1.2) > 150 && Math.hypot(x, y - 1180) > 60 &&
+    skyZone(x, y - 14) === 0 && skyZone(x - 12, y) === 0 && skyZone(x + 12, y) === 0;
+}
+function bakeSkyGround() {
+  const { x0, y0, w, h } = skyBake;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  const img = g.createImageData(w, h), d = img.data;
+  const n16 = mapNoise(16, 61), n64 = mapNoise(64, 63), n6 = mapNoise(6, 67), n28 = mapNoise(28, 69);
+  const zones = new Uint8Array(w * h);
+  for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) zones[py * w + px] = skyZone(px + x0, py + y0);
+  for (let py = 0; py < h; py++) {
+    const wy = py + y0;
+    for (let px = 0; px < w; px++) {
+      const wx = px + x0, hv = mapHash(wx, wy, 13);
+      let zone = zones[py * w + px], drop = 0;
+      if (zone === 4) {
+        // 島的下緣：雲層上方若是島，畫出岩壁厚度（浮在雲上的感覺）。
+        for (let k = 1; k <= 18; k++) { const q = py - k; if (q < 0) break; const z = zones[q * w + px]; if (z !== 4) { drop = k; break; } }
+        if (drop) zone = 6;
+      }
+      const n = n16(px, py) * 0.55 + n64(px, py) * 0.45;
+      let r, gg, b;
+      if (zone === 4) {
+        // 雲海：白到淡紫的雲層，帶一點彩虹色暈。
+        const m = n28(px, py) * 0.6 + n6(px, py) * 0.4, band = Math.sin((wx + wy) / 160 + m * 2);
+        const v = 0.7 + 0.3 * m;
+        r = 200 + 52 * v; gg = 200 + 48 * v; b = 228 + 27 * v;
+        if (band > 0.8) { r += 6; gg -= 4; b -= 10; } else if (band < -0.84) { r -= 8; gg += 3; b += 2; }
+        if (m < 0.5) { const k = (0.5 - m) * 2; r -= 34 * k; gg -= 30 * k; b -= 8 * k; }
+      } else if (zone === 6) {
+        // 岩壁：上亮下暗的地層，底部融進雲裡。
+        const strata = Math.floor((wy + Math.floor(mapHash(Math.floor(wx / 6), 0, 81) * 4)) / 4) % 3;
+        const t = drop / 18;
+        r = 136 - 50 * t + 10 * n - strata * 6; gg = 118 - 46 * t + 10 * n - strata * 6; b = 150 - 30 * t + 10 * n - strata * 4;
+        if (mapHash(Math.floor(wx / 2), Math.floor(wy / 5), 83) > 0.93) { r -= 18; gg -= 18; b -= 12; }
+        if (t > 0.72) { const f = (t - 0.72) / 0.28; r += (226 - r) * f * 0.8; gg += (222 - gg) * f * 0.8; b += (240 - b) * f * 0.8; }
+      } else if (zone === 5) {
+        // 浮岩崖邊：淡紫灰岩，帶垂直裂紋。
+        const crack = mapHash(Math.floor(wx / 3), Math.floor(wy / 9), 17);
+        r = 118 + 34 * n; gg = 104 + 30 * n; b = 132 + 30 * n;
+        if (crack > 0.9) { r -= 30; gg -= 28; b -= 24; } else if (hv > 0.9) { r += 26; gg += 24; b += 22; }
+      } else if (zone === 3) {
+        // 山頂廣場：要石般的灰白石磚。
+        const tx = ((wx % 20) + 20) % 20, ty = (((wy + (Math.floor(wx / 20) % 2) * 10) % 20) + 20) % 20;
+        const tile = mapHash(Math.floor(wx / 20), Math.floor((wy + (Math.floor(wx / 20) % 2) * 10) / 20), 19);
+        r = 186 + 18 * n + 14 * tile; gg = 178 + 16 * n + 12 * tile; b = 192 + 16 * n + 10 * tile;
+        if (tx === 0 || ty === 0) { r -= 46; gg -= 46; b -= 36; }
+        else if (tx === 1 || ty === 1) { r += 12; gg += 12; b += 12; }
+      } else if (zone === 1 || zone === 2) {
+        const tile = mapHash(Math.floor(wx / 9), Math.floor(wy / 7), 23);
+        r = 170 + 20 * n + 18 * tile; gg = 160 + 18 * n + 14 * tile; b = 170 + 14 * n + 12 * tile;
+        if (zone === 2) { r = 120 + 20 * n; gg = 160 + 22 * n; b = 120 + 12 * n; }
+        else if (((wx + 900) % 9) === 0 || ((wy + 900) % 7) === 0) { r -= 34; gg -= 34; b -= 26; }
+      } else {
+        // 天界草地：薄荷綠草，散落粉、紫、黃小花與淡色岩面。
+        const m = n6(px, py);
+        r = 116 + 30 * n + 8 * m; gg = 170 + 30 * n + 8 * m; b = 128 + 18 * n;
+        const rock = n64(px, py);
+        if (rock > 0.8) { r = 176 + 24 * n + 10 * m; gg = 170 + 22 * n + 8 * m; b = 186 + 20 * n; if (rock < 0.815) { r -= 30; gg -= 30; b -= 20; } else if (hv > 0.9) { r -= 22; gg -= 22; b -= 16; } }
+        if (hv > 0.992) { r = 255; gg = 168; b = 196; }
+        else if (hv > 0.986) { r = 206; gg = 172; b = 246; }
+        else if (hv > 0.981) { r = 250; gg = 232; b = 140; }
+        else if (hv < 0.05) { r -= 18; gg -= 22; b -= 10; }
+      }
+      const i = (py * w + px) * 4;
+      d[i] = Math.max(0, Math.min(255, r)); d[i + 1] = Math.max(0, Math.min(255, gg)); d[i + 2] = Math.max(0, Math.min(255, b)); d[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // 崖邊陰影：雲海一側的岩壁下緣加深，讓島看起來浮在雲上。
+  return c;
+}
+function drawSkyGround(left, top) {
+  if (!skyBake.canvas) skyBake.canvas = bakeSkyGround();
+  ctx.fillStyle = "#e8e6f6";
+  ctx.fillRect(0, 0, width, height);
+  const sx = left - skyBake.x0, sy = top - skyBake.y0;
+  const ax = Math.max(0, sx), ay = Math.max(0, sy);
+  const bx = Math.min(skyBake.w, sx + width), by = Math.min(skyBake.h, sy + height);
+  if (bx > ax && by > ay) ctx.drawImage(skyBake.canvas, ax, ay, bx - ax, by - ay, ax - sx, ay - sy, bx - ax, by - ay);
+  // 山頂廣場中央的大要石注連繩圈（地面裝飾）。
+  const cx = -left, cy = 250 - top;
+  if (cx > -120 && cx < width + 120 && cy > -100 && cy < height + 100) {
+    ctx.save();
+    ctx.strokeStyle = "#c9a35a"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 62, 40, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#7d5f2e"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 64, 42, 0, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, x = cx + Math.cos(a) * 62, y = cy + Math.sin(a) * 40;
+      rect(x - 1, y, 3, 2, "#fffaf0"); rect(x, y + 2, 2, 2, "#fffaf0"); rect(x - 1, y + 4, 2, 2, "#e8e2d8");
+    }
+    ctx.restore();
+  }
+}
+const skyPillars = [[-150, 190], [150, 190], [-128, 352], [128, 352], [0, 118]];
+function addSkyProps(left, top, draws) {
+  for (const [wx, wy] of skyPillars) {
+    const x = wx - left, y = wy - top;
+    if (x < -40 || x > width + 40 || y < -60 || y > height + 60) continue;
+    draws.push({ y: wy, draw: () => drawSkyPillar(x, y, wx) });
+  }
+}
+function drawSkyPillar(x, y, seed) {
+  // 浮空的大要石：注連繩＋紙垂，上下緩慢浮動。
+  const bob = Math.round(Math.sin(elapsed * 1.2 + seed) * 2.5), top = y - 44 + bob;
+  ctx.save(); ctx.globalAlpha = 0.28; ctx.fillStyle = "#3a2f4a"; ctx.beginPath(); ctx.ellipse(x, y, 12, 4, 0, 0, 7); ctx.fill(); ctx.restore();
+  rect(x - 9, top, 19, 34, "#8f8696"); rect(x - 9, top, 19, 3, "#c4bccb"); rect(x + 7, top + 3, 3, 30, "#6d6478"); rect(x - 9, top + 31, 19, 3, "#5e566a");
+  rect(x - 7, top + 6, 2, 8, "#a49cab"); rect(x + 2, top + 18, 3, 2, "#766d80");
+  rect(x - 10, top + 11, 21, 3, "#c9a35a"); rect(x - 10, top + 14, 21, 1, "#7d5f2e");
+  for (const ox of [-6, 0, 6]) { rect(x + ox - 1, top + 15, 3, 3, "#fffaf0"); rect(x + ox, top + 18, 3, 3, "#fffaf0"); rect(x + ox - 1, top + 21, 3, 2, "#e8e2d8"); }
+}
+// 道具：0 桃樹（可砍，4 下）、1 桃子灌木（1 下）、2 浮空小岩、3 小要石（注連繩）、4 雲絮
+function skyScenery(prop, x, y) {
+  const hp = plantHealth.get(prop.id) ?? prop.maxHp;
+  const sway = Math.sin(elapsed * 1.1 + prop.x * 0.05);
+  if (prop.kind === 0) {
+    if (!hp) { rect(x - 4, y - 4, 9, 4, "#6b4a3a"); rect(x - 3, y - 5, 7, 1, "#c9a07a"); return; }
+    rect(x - 2, y - 16, 5, 16, "#6b4a3a"); rect(x - 1, y - 16, 2, 16, "#8a6448");
+    rect(x - 6, y - 14, 4, 2, "#6b4a3a"); rect(x + 3, y - 18, 4, 2, "#6b4a3a");
+    const cx = x + sway * 0.8, cy = y - 26;
+    const blobs = [[-9, 2, 9], [8, 1, 9], [0, -5, 11], [-4, 6, 8], [5, 6, 8]];
+    for (const [ox, oy, r] of blobs) { ctx.fillStyle = "#3f7a46"; ctx.beginPath(); ctx.ellipse(cx + ox, cy + oy + 1, r, r * 0.75, 0, 0, 7); ctx.fill(); }
+    for (const [ox, oy, r] of blobs) { ctx.fillStyle = "#62a85a"; ctx.beginPath(); ctx.ellipse(cx + ox - 1, cy + oy - 1, r - 2, (r - 2) * 0.75, 0, 0, 7); ctx.fill(); }
+    for (let i = 0; i < 7; i++) {
+      const fx = cx + Math.round(mapHash(prop.x, i, 31) * 22 - 11), fy = cy + Math.round(mapHash(prop.y, i, 33) * 14 - 8);
+      if (i < 4) { rect(fx, fy, 3, 3, "#ff9f7a"); rect(fx, fy, 1, 1, "#ffe0c8"); rect(fx + 1, fy + 2, 2, 1, "#e0685a"); }
+      else rect(fx, fy, 2, 2, "#ffc8d8");
+    }
+    if (hp < prop.maxHp) rect(x - 2, y - 9, 5, 2, "#e8c8a0");
+  } else if (prop.kind === 1) {
+    if (!hp) { rect(x - 3, y - 2, 6, 2, "#4f7a45"); return; }
+    rect(x - 6, y - 7, 12, 7, "#3f7a46"); rect(x - 5, y - 9, 10, 4, "#62a85a");
+    rect(x - 3, y - 6, 3, 3, "#ff9f7a"); rect(x - 3, y - 6, 1, 1, "#ffe0c8");
+    rect(x + 2, y - 8, 3, 3, "#ffb08a");
+  } else if (prop.kind === 2) {
+    const bob = Math.round(Math.sin(elapsed * 1.6 + prop.x) * 2), ry = y - 16 + bob;
+    ctx.save(); ctx.globalAlpha = 0.22; ctx.fillStyle = "#3a2f4a"; ctx.beginPath(); ctx.ellipse(x, y, 8, 2.5, 0, 0, 7); ctx.fill(); ctx.restore();
+    rect(x - 7, ry - 3, 14, 5, "#8a7f9a"); rect(x - 5, ry + 2, 10, 3, "#6d627c"); rect(x - 3, ry + 5, 5, 2, "#564c66");
+    rect(x - 6, ry - 5, 12, 3, "#6fb05a"); rect(x - 4, ry - 6, 6, 1, "#9ad06e");
+  } else if (prop.kind === 3) {
+    rect(x - 6, y - 1, 13, 3, "#3a2f4a");
+    rect(x - 5, y - 18, 11, 18, "#8f8696"); rect(x - 5, y - 18, 11, 2, "#b9b0c0"); rect(x + 4, y - 16, 2, 15, "#6d6478");
+    rect(x - 6, y - 12, 13, 2, "#c9a35a"); rect(x - 6, y - 10, 13, 1, "#7d5f2e");
+    rect(x - 3, y - 10, 2, 3, "#fffaf0"); rect(x - 2, y - 7, 2, 2, "#fffaf0"); rect(x + 2, y - 10, 2, 3, "#fffaf0"); rect(x + 3, y - 7, 2, 2, "#fffaf0");
+  } else {
+    const drift = Math.sin(elapsed * 0.7 + prop.y) * 2;
+    ctx.save(); ctx.globalAlpha = 0.85;
+    ctx.fillStyle = "#f4f2ff";
+    ctx.beginPath(); ctx.ellipse(x + drift, y - 3, 9, 4, 0, 0, 7); ctx.ellipse(x - 6 + drift, y - 2, 6, 3, 0, 0, 7); ctx.ellipse(x + 7 + drift, y - 2, 5, 3, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#d8d2f0"; ctx.fillRect(Math.round(x - 9 + drift), Math.round(y - 1), 18, 1);
+    ctx.restore();
+  }
+}
+function drawSkyShadows(left, top) {
+  ctx.save();
+  ctx.fillStyle = "rgba(40,30,70,0.22)";
+  ctx.beginPath();
+  for (let cy = Math.floor((top - 26) / chunkSize); cy <= Math.floor((top + height + 26) / chunkSize); cy++) {
+    for (let cx = Math.floor((left - 40) / chunkSize); cx <= Math.floor((left + width + 26) / chunkSize); cx++) {
+      for (const prop of chunk(cx, cy)) {
+        const x = prop.x - left, y = prop.y - top;
+        if (x < -40 || x > width + 40 || y < -10 || y > height + 10 || prop.kind === 2 || prop.kind === 4) continue;
+        const hp = plantHealth.get(prop.id) ?? prop.maxHp;
+        // 天界陽光高掛：影子短，略往西北偏。
+        const [dx, rx, ry] = prop.kind === 0 && hp ? [-3, 15, 4] : prop.kind === 3 ? [-2, 8, 2.5] : [-1, 6, 2];
+        ctx.moveTo(x + dx + rx, y);
+        ctx.ellipse(x + dx, y, rx, ry, 0, 0, Math.PI * 2);
+      }
+    }
+  }
+  ctx.fill();
+  ctx.restore();
+}
+const skyLight = { cloud: null, glow: null, vignette: null, vw: 0, vh: 0 };
+function drawSkyLight(left, top) {
+  if (!skyLight.cloud) { skyLight.cloud = mapLightSprite(70, 60, 110, 0.5); skyLight.glow = mapLightSprite(255, 246, 220, 0.45); }
+  if (skyLight.vw !== width || skyLight.vh !== height) {
+    const v = document.createElement("canvas");
+    v.width = width; v.height = height;
+    const x = v.getContext("2d");
+    const gr = x.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.42, width / 2, height / 2, Math.hypot(width, height) * 0.6);
+    gr.addColorStop(0, "rgba(120,110,190,0)");
+    gr.addColorStop(1, "rgba(120,110,190,0.28)");
+    x.fillStyle = gr; x.fillRect(0, 0, width, height);
+    skyLight.vignette = v; skyLight.vw = width; skyLight.vh = height;
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  // 飄過的雲影。
+  ctx.globalCompositeOperation = "multiply";
+  for (let i = 0; i < 7; i++) {
+    const wx = ((i * 331 + elapsed * (7 + i)) % 1500 + 1500) % 1500 - 750;
+    const wy = 60 + ((i * 197) % 1260);
+    const sx = wx - left, sy = wy - top;
+    if (sx < -200 || sx > width + 200 || sy < -80 || sy > height + 80) continue;
+    ctx.globalAlpha = 0.16;
+    ctx.drawImage(skyLight.cloud, sx - 160, sy - 50, 320, 100);
+  }
+  // 彩虹：掛在北方雲海上空的大弧（世界座標固定）。
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = 0.16;
+  const rcx = -left + 60, rcy = -40 - top;
+  const bands = ["#ff6f6f", "#ffb35c", "#ffe27a", "#8fe08a", "#7fc8ff", "#8a8aff", "#c58bff"];
+  ctx.lineWidth = 4;
+  bands.forEach((c, i) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(rcx, rcy + 300, 380 - i * 4, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke(); });
+  // 天界的柔光。
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = 0.18;
+  ctx.drawImage(skyLight.glow, width * 0.55, -height * 0.4, width * 0.8, height * 0.9);
+  // 飄落的桃花瓣。
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 0.9;
+  for (let i = 0; i < 16; i++) {
+    const fx = ((mapHash(i, 1, 71) * width + elapsed * (8 + i % 5) * (i % 2 ? 1 : -1)) % width + width) % width;
+    const fy = ((mapHash(i, 2, 73) * height + elapsed * (10 + i % 7)) % height + height) % height;
+    const flip = Math.sin(elapsed * 3 + i) > 0;
+    rect(fx, fy, flip ? 2 : 1, flip ? 1 : 2, i % 3 ? "#ffc8d8" : "#ffe6ee");
+  }
+  ctx.globalAlpha = 1;
+  ctx.drawImage(skyLight.vignette, 0, 0, width, height);
+  ctx.restore();
+}
+// ===== 第三關區塊結束 =====
 const quickStageNo = Math.max(1, Math.round(Number(query?.get("stage")) || 1));
 // 試玩：?route=tenshi&stage=2 直接進第二關；再加 &boss=1 約四秒後帝登場，&boss=2 約四秒後鈴仙登場。
 function quickEnterStage(index) {
@@ -2602,6 +3154,13 @@ function bakeMansionGround() {
         const n = n16(px, py) * 0.6 + mapHash(wx >> 2, wy >> 2, 6) * 0.4;
         r = 18 + 26 * n; gg = 40 + 44 * n; b = 28 + 18 * n;
         if (hv > 0.93) { r += 10; gg += 16; }
+        if (wy < 0 && Math.abs(wx) > 440 + n64(px, py) * 26) {
+          const ripple = mapHash(wx >> 4, wy >> 1, 17) > 0.87 ? 12 : 0;
+          const mist = n64(px, py) * 23;
+          r = 25 + mist + ripple;
+          gg = 49 + mist + ripple;
+          b = 66 + mist + ripple;
+        }
       } else if (zone === 5) {
         // 紅磚：4 px 一列、8 px 一塊。
         const row = Math.floor(wy / 4), off = (row & 1) * 4;
@@ -2671,6 +3230,24 @@ function bakeMansionGround() {
   for (let i = 0; i < 12; i++) R(Math.round(Math.cos(i * Math.PI / 6) * 11) - 1, Math.round(-262 + Math.sin(i * Math.PI / 6) * 11) - 1, 2, 2, "#7a5a50");
   // 噴水池中央的水柱台座。
   R(-5, 695, 10, 10, "#cfc4b4"); R(-3, 693, 6, 4, "#e9e1d4"); R(-1, 690, 2, 3, "#bfe6ff");
+  // Weathered paving joints and garden edging near the north entrance.
+  for (let y = 12; y < 258; y += 18) {
+    const offset = (Math.floor(y / 18) % 2) * 12;
+    for (let x = -36 + offset; x < 38; x += 24) {
+      if (mapZone(x, y) !== 1 || mapZone(x + 11, y) !== 1) continue;
+      R(x, y, 12, 1, "#7a7275");
+      R(x + 2, y - 1, 8, 1, "#c0ada0");
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 16; i++) {
+      const x = side * (93 + (i % 4) * 13);
+      const y = 22 + Math.floor(i / 4) * 15;
+      R(x - 3, y, 7, 2, "#425943");
+      R(x, y - 4, 1, 5, "#789262");
+      R(x - 1, y - 5, 3, 2, i % 3 === 0 ? "#e1ba90" : "#ad6c82");
+    }
+  }
   return c;
 }
 
@@ -2860,7 +3437,8 @@ function render() {
   const shake = screenShake > 0 ? screenShake * 14 : 0;
   const left = Math.round(hero.x + meilingCam.x - width / 2 + (Math.random() - 0.5) * shake);
   const top = Math.round(hero.y + meilingCam.y - height / 2 + (Math.random() - 0.5) * shake);
-  if (stageMap() === "bamboo") drawBambooGround(left, top);
+  if (stageMap() === "sky") drawSkyGround(left, top);
+  else if (stageMap() === "bamboo") drawBambooGround(left, top);
   else if (!classicMap) drawMansionGround(left, top);
   else {
   const tiles = ["#242432", "#262534", "#292737", "#252631"];
@@ -2880,12 +3458,15 @@ function render() {
     }
   }
   }
-  if (stageMap() !== "bamboo") drawGate(left, top);
-  if (stageMap() === "bamboo") drawBambooShadows(left, top);
+  if (stageMap() !== "bamboo" && stageMap() !== "sky") drawGate(left, top);
+  if (stageMap() === "sky") drawSkyShadows(left, top);
+  else if (stageMap() === "bamboo") drawBambooShadows(left, top);
   else if (!classicMap) drawDawnShadows(left, top);
   drawMeilingFx(left, top, "under");
+  drawRogueFx(left, top, "under");
   const draws = [];
-  if (!classicMap && stageMap() !== "bamboo") addMapProps(left, top, draws);
+  if (!classicMap && stageMap() !== "bamboo" && stageMap() !== "sky") addMapProps(left, top, draws);
+  if (stageMap() === "sky") addSkyProps(left, top, draws);
   for (let cy = Math.floor((top - 26) / chunkSize); cy <= Math.floor((top + height + 26) / chunkSize); cy++) {
     for (let cx = Math.floor((left - 26) / chunkSize); cx <= Math.floor((left + width + 26) / chunkSize); cx++) {
       for (const prop of chunk(cx, cy)) {
@@ -2898,7 +3479,8 @@ function render() {
   draws.push({ y: hero.y, draw: () => runner(hero.x - left, hero.y - top) });
   draws.sort((a, b) => a.y - b.y);
   for (const item of draws) item.draw();
-  if (stageMap() === "bamboo") drawBambooLight(left, top);
+  if (stageMap() === "sky") drawSkyLight(left, top);
+  else if (stageMap() === "bamboo") drawBambooLight(left, top);
   else if (!classicMap) drawDawnLight(left, top);
   drawEyeDrop(left, top);
   for (const drop of drops) {
@@ -2978,6 +3560,7 @@ function render() {
     if (!sweep.earth) drawSweepGlow(sweep, Math.round(sweep.x - left), Math.round(sweep.y - top - (sweep.lift || 0)), 1 - sweep.life / sweep.duration);
   }
   drawMeilingFx(left, top, "over");
+  drawRogueFx(left, top, "over");
   drawStage2Fx(left, top);
   for (const stone of fallingStones) drawKeystone(stone, left, top);
   for (const s of sparks) {
@@ -3206,7 +3789,7 @@ function nearestEnemy() {
   let target = null;
   let distance = Infinity;
   for (const enemy of enemies) {
-    if (enemy.hp <= 0) continue;
+    if (enemy.hp <= 0 || enemy.obstacle) continue;
     const gap = Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
     if (gap < distance) {
       target = enemy;
@@ -3218,6 +3801,7 @@ function nearestEnemy() {
 
 function hitEnemy(enemy, damage, silver = false) {
   if (enemy.hp <= 0) return;
+  if (enemy.obstacle) { hitRogueObstacle(enemy, damage); return; }
   enemy.hp -= damage;
   if (enemy.hp <= 0) sfx(enemy.gateBoss ? "explode" : "death");
   if (enemy.hp <= 0 && enemy.rabbit) sfx("squeak");
@@ -3502,7 +4086,11 @@ function spawn(wave, boss = false, opening = false) {
   const enemy = { x: hero.x + dx * range, y: hero.y + dy * range, angle, hp, maxHp: hp, boss,
     phase: Math.random() * 5, speed: boss ? 45 : 28 + Math.random() * 12 + Math.min(22, elapsed / 9),
     windup: 0, snap: 0, cooldown: 0 };
-  if (currentStage().mob === "rabbit") makeRabbit(enemy);
+  if (currentStage().mob === "rabbit" || (currentStage().mob === "mixed" && Math.random() < 0.5)) makeRabbit(enemy);
+  else if (!boss && enemy.phase < 1) {
+    enemy.fairy = true;
+    enemy.speed *= 1.35;
+  }
   clampPosition(enemy, 14);
   enemies.push(enemy);
 }
@@ -3510,7 +4098,7 @@ function spawn(wave, boss = false, opening = false) {
 function spawnGateBoss(kit = "meiling", stage = 0) {
   // 第一位 BOSS 從北門出現；第二位與無限模式的 BOSS 出現在主角北方約 150 px。體力隨出場次序提高兩成。
   const hp = Math.round(bossKits[kit].hp * (1 + stage * 0.2));
-  loadBossArt(kit);
+  if (kit !== "rogue") loadBossArt(kit);
   const x = stage === 0 && stageIndex === 0 ? 0 : Math.max(arena.left + 60, Math.min(arena.right - 60, hero.x));
   const y = stage === 0 && stageIndex === 0 ? 40 : Math.max(40, hero.y - 150);
   gateBoss = { gateBoss: true, kit, x, y, hp, maxHp: hp, angle: Math.PI / 2,
@@ -3592,6 +4180,7 @@ function updateLocomotion(dx, dy, strength, dt) {
 function update(dt) {
   updateCaption(dt);
   updateStage2(dt);
+  updateStage3(dt);
   if (gateBoss?.downed > 0) {
     updateMeilingFx(dt);
     gateBoss.downed -= dt;
@@ -3747,6 +4336,7 @@ function update(dt) {
   enemies = enemies.filter(e => e.hp > 0 && (e.gateBoss || e.boss || Math.hypot(e.x - hero.x, e.y - hero.y) < Math.max(width, height) * 2.3));
   for (const e of enemies) {
     if (stopped || gateBoss?.downed > 0) break;
+    if (e.obstacle) { if (!locked) updateRogueObstacle(e, dt); continue; }
     if (e.gateBoss) {
       updateGateBoss(e, dt);
       continue;
@@ -3897,7 +4487,8 @@ function showDialogueLine() {
 function syncBgm() {
   if (typeof FoglineAudio === "undefined") return;
   const fighting = gateBoss && gateBoss.hp > 0 && !(gateBoss.downed > 0);
-  FoglineAudio.syncForMode(mode, { kit: fighting ? gateBoss.kit : null, map: currentStage().bgm });
+  // TODO(Joy)：俠盜天子暫用天子的 BOSS 曲。
+  FoglineAudio.syncForMode(mode, { kit: fighting ? (gateBoss.kit === "rogue" ? "tenshi" : gateBoss.kit) : null, map: currentStage().bgm });
 }
 
 function setMode(next) {
@@ -3923,7 +4514,7 @@ function setMode(next) {
   }
   if (next === "paused") {
     ui.headline.textContent = "遊戲暫停";
-    ui.description.textContent = "點選武器查看升級。返回選角會結束本局。";
+    ui.description.textContent = "點選武器查看升級。下方測試選單可隨時選關、跳關、換人物。返回選角會結束本局。";
     ui.action.textContent = "繼續遊戲";
     showInventory();
   }
@@ -3954,10 +4545,11 @@ function setMode(next) {
   }
   if (next === "over") {
     ui.headline.textContent = "守線失守";
-    ui.description.textContent = "存活 " + Math.floor(elapsed) + " 秒，擊倒 " + defeats + (stageIndex ? " 隻發狂的兔子。" : " 隻殭屍。");
+    ui.description.textContent = "存活 " + Math.floor(elapsed) + " 秒，擊倒 " + defeats + (stageIndex === 2 ? " 名敵人。" : stageIndex ? " 隻發狂的兔子。" : " 隻殭屍。");
     ui.action.textContent = "再玩一局";
   }
   refreshStageButtons();
+  refreshPauseTools();
   syncBgm();
 }
 
@@ -4122,6 +4714,124 @@ if (quickRoute) {
   setMode("play");
   if (quickStageNo > 1) quickEnterStage(quickStageNo - 1);
 }
+// ===== 暫停選單：測試用選關、跳關、換人物 =====
+// 選關版面固定 8 格（6 道主線＋2 道 EX）。stages 依序填入主線格；之後新增 { extra: true } 的關卡會自動填進 EX 格。
+function stageSlots() {
+  const names = ["第一關", "第二關", "第三關", "第四關", "第五關", "第六關", "EX 1", "EX 2"];
+  const main = stages.filter(s => !s.extra), extra = stages.filter(s => s.extra);
+  return names.map((name, i) => {
+    const stage = i < 6 ? main[i] : extra[i - 6];
+    return { name, extra: i >= 6, stage: stage ?? null, index: stage ? stages.indexOf(stage) : -1 };
+  });
+}
+function runActive() { return ["play", "paused", "victory", "over"].includes(mode); }
+// 跳到指定關卡：boss 0 = 開頭、1 = 直達中 BOSS、2 = 直達 BOSS。往後跳時比照 ?stage= 試玩網址補足等級與武器。
+function jumpToStage(index, boss = 0) {
+  if (!stages[index] || !runActive()) return false;
+  if (index > 0) {
+    hero.level = Math.max(hero.level, 8);
+    grantWeapon(fighters[hero.character]?.reward);
+    for (const weapon of hero.weapons) weapon.level = Math.max(weapon.level, 5);
+  }
+  enterStage(index);
+  if (boss === 2) { routeStage = bossesCleared = 1; nextBossAt = elapsed + 2; }
+  else if (boss === 1) stageStart = elapsed - currentStage().firstAt + 2;
+  return true;
+}
+function skipStage() { return hasNextStage() && jumpToStage(stageIndex + 1); }
+// 當下換人物：保留位置、體力、等級、經驗、大招量表與關卡進度；主武器換成新角色的（沿用等級），
+// 原本拿到專屬獎勵武器就換成新角色的獎勵武器，通用次武器照留（天子要石、美鈴氣功彈只給本人）。
+function switchCharacter(id) {
+  const next = fighters[id];
+  if (!next || !hero || id === hero.character || !runActive()) return false;
+  const oldId = hero.character, old = fighters[oldId], primary = hero.weapons[0];
+  const ownReward = hero.weapons.find(w => w !== primary && (w.id === old.reward || w.id === "mirror"));
+  const hadReward = Boolean(ownReward) || primary.id === "longSword";
+  const rewardLevel = ownReward?.level ?? primary.level;
+  const keep = hero.weapons.filter(w => w !== primary && randomWeapons.includes(w.id) &&
+    (w.id !== "pulse" || id === "tenshi") && (w.id !== "qiOrb" || id === "meiling"));
+  if (!next.movement.src) {
+    next.movement.src = `assets/${id}-movement.png`;
+    next.blink.src = `assets/${id}-idle-blink.png`;
+    next.eyeDrop.src = `assets/${id}-eye-drop.png`;
+    useSheet(next.upper, id, true);
+  }
+  hero.character = id;
+  hero.weapons = [{ id: next.primary, level: primary.level, timer: 0 }, ...keep];
+  rememberWeapon(hero.weapons[0]);
+  selectedWeapon = next.primary;
+  if (hadReward) {
+    grantWeapon(next.reward);
+    const reward = hero.weapons.find(w => w.id === next.reward);
+    if (reward && reward !== hero.weapons[0]) reward.level = Math.max(reward.level, rewardLevel);
+  }
+  hero.attack = 0; hero.pending = false; hero.activeWeapon = null; hero.dash = null; hero.ultimate = null;
+  hero.frozen = 0; hero.gait = "walk"; hero.eyeDrop = null; hero.hurtFace = 0;
+  const face = document.getElementById("faceIcon");
+  if (face) face.src = `assets/${id}-portrait.png`;
+  if (mode === "paused") setMode("paused");
+  else { updateTimeStopLabel(); ui.timeStop.hidden = !ultimates[id]; }
+  return true;
+}
+var pauseTools;
+function buildPauseTools() {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return false;
+  // 放在武器清單上方，手機不用捲動就看得到。
+  const anchor = document.getElementById("inventory");
+  if (!anchor || typeof anchor.before !== "function") return false;
+  const box = document.createElement("details");
+  box.id = "pauseTools"; box.open = true; box.hidden = true;
+  box.innerHTML = '<summary>測試選單（選關・跳關・換人物）</summary>' +
+    '<h3>選關</h3><div id="stageSlots"></div>' +
+    '<div class="toolRow"><button type="button" id="skipStage">⏭ 跳到下一關</button><button type="button" id="jumpMid">直達中 BOSS</button><button type="button" id="jumpBoss">直達 BOSS</button></div>' +
+    '<h3>換人物（保留等級與進度）</h3><div id="charSwap" class="toolRow"></div>';
+  anchor.before(box);
+  box.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || button.disabled) return;
+    if (button.dataset.stage) jumpToStage(Number(button.dataset.stage));
+    else if (button.id === "skipStage") skipStage();
+    else if (button.id === "jumpMid") jumpToStage(stageIndex, 1);
+    else if (button.id === "jumpBoss") jumpToStage(stageIndex, 2);
+    else if (button.dataset.swap) switchCharacter(button.dataset.swap);
+    refreshPauseTools();
+  });
+  return box;
+}
+function refreshPauseTools() {
+  if (pauseTools === undefined) pauseTools = buildPauseTools();
+  if (!pauseTools) return;
+  const show = ["paused", "victory", "over"].includes(mode);
+  pauseTools.hidden = !show;
+  if (!show) return;
+  const slots = pauseTools.querySelector("#stageSlots");
+  slots.replaceChildren(...stageSlots().map(slot => {
+    const button = document.createElement("button");
+    button.type = "button";
+    const small = document.createElement("small");
+    if (slot.stage) {
+      button.dataset.stage = String(slot.index);
+      small.textContent = slot.stage.title;
+      button.setAttribute("aria-current", String(slot.index === stageIndex));
+    } else {
+      button.disabled = true;
+      small.textContent = "製作中";
+    }
+    button.append(slot.name, small);
+    return button;
+  }));
+  pauseTools.querySelector("#skipStage").disabled = !hasNextStage();
+  const swap = pauseTools.querySelector("#charSwap");
+  swap.replaceChildren(...Object.keys(fighters).map(id => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.swap = id;
+    button.textContent = fighters[id].name;
+    button.setAttribute("aria-pressed", String(id === hero.character));
+    return button;
+  }));
+}
+// ===== 暫停選單區塊結束 =====
 let previous = performance.now();
 function frame(now) {
   const dt = Math.min((now - previous) / 1000, 1 / 30);
